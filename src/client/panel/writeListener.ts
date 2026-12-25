@@ -102,7 +102,11 @@ export function registerWriteListener(
       if (result) return { id: result.callId, role: 'update' as const };
       return null;
     }) as never,
-    start: (() => ({ callId: '', name: null })) as never,
+    start: ((_context: unknown, match: { event: ConversationEventLike }) => {
+      // DSH runtime calls ONLY `start` for role='start' (never `update`); consume tool/call here
+      const outcome = stepWriteWatch(null, match.event, seen, armed);
+      return outcome.next ?? { callId: '', name: null };
+    }) as never,
     update: ((context: { state: WatchCallState }, match: { event: ConversationEventLike }) => {
       const outcome = stepWriteWatch(context.state, match.event, seen, armed);
       if (outcome.fire && outcome.toolName) {

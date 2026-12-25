@@ -16,6 +16,7 @@ import type { HostCredentialResolver } from './host/ports.js';
 import type { ShellStore } from './host/store.js';
 import {
   assertSessionExists,
+  listAvailableWorkspaces,
   resolveWorkspaceNameMap,
   type ResolvedWorkspace,
   type SessionsLike,
@@ -116,7 +117,11 @@ export async function dispatchJiraApi(
         Object.keys(bindings),
         deps.workspaceRegistry,
       );
-      return { bindings, workspaceNames };
+      const workspaces = await listAvailableWorkspaces(
+        deps.workspaceRegistry,
+        Object.keys(bindings),
+      );
+      return { bindings, workspaceNames, workspaces };
     }
 
     case 'bindings.update': {
@@ -238,7 +243,11 @@ export async function dispatchJiraApi(
 
     // ── Workspace-resolution route (MUST enforce POST top-level sessionId) ──
     case 'workspace.current': {
-      const sessionId = assertSessionExists(deps.sessions, body.sessionId);
+      const sessionId = await assertSessionExists(
+        deps.sessions,
+        body.sessionId,
+        deps.workspaceRegistry,
+      );
       const ws = await deps.resolveWorkspace(sessionId);
       return {
         workspaceId: ws?.id ?? null,

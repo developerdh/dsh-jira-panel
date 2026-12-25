@@ -6,7 +6,7 @@ import {
   createShellLogger,
 } from '../src/host/ports.js';
 import { createShellStore } from '../src/host/store.js';
-import { resolveWorkspaceForSession } from '../src/host/workspace.js';
+import { listAvailableWorkspaces, resolveWorkspaceForSession } from '../src/host/workspace.js';
 import { dispatchJiraApi } from '../src/routes.js';
 import { buildAllShellTools } from '../src/tools/registerTools.js';
 
@@ -61,7 +61,13 @@ describe('host routes, core 14 tools + 3 AI binding tools & workspace resolution
         return undefined;
       },
       list() {
-        return [{ id: 'ws-fallback', title: 'Fallback WS', sessionIds: ['sess-2'] }];
+        return [
+          {
+            id: 'ws-fallback',
+            title: 'Fallback WS',
+            sessionIds: ['sess-2', 'sess-cold-start'],
+          },
+        ];
       },
       get(id: string) {
         if (id === 'ws-alpha') return { id, title: 'Alpha WS' };
@@ -152,15 +158,62 @@ describe('host routes, core 14 tools + 3 AI binding tools & workspace resolution
       binding: null,
     });
 
-    // bindings.get includes resolved workspaceNames and omits orphan IDs
+    // Cold-start session: absent from in-memory sessions.get(), present in persisted workspaceRegistry.list().sessionIds
+    await store.updateBinding('ws-fallback', { projectKey: 'COLD' });
+    const wsCold = await dispatchJiraApi(
+      'workspace.current',
+      { sessionId: 'sess-cold-start' },
+      deps,
+    );
+    expect(wsCold).toMatchObject({
+      workspaceId: 'ws-fallback',
+      workspaceName: 'Fallback WS',
+      binding: { projectKey: 'COLD' },
+    });
+    await store.updateBinding('ws-fallback', null);
+
+    // bindings.get includes resolved workspaceNames (omits orphan IDs) and available workspaces list
     await store.updateBinding('ws-alpha', { projectKey: 'PROJ' });
     await store.updateBinding('ws-orphan', { projectKey: 'OLD' });
     const bindingsRes = (await dispatchJiraApi('bindings.get', {}, deps)) as {
       bindings: Record<string, unknown>;
       workspaceNames: Record<string, string>;
+      workspaces: Array<{ id: string; name: string }>;
     };
     expect(bindingsRes.workspaceNames).toEqual({ 'ws-alpha': 'Alpha WS' });
     expect(bindingsRes.workspaceNames['ws-orphan']).toBeUndefined();
+    expect(bindingsRes.workspaces).toEqual([
+      { id: 'ws-alpha', name: 'Alpha WS' },
+      { id: 'ws-fallback', name: 'Fallback WS' },
+    ]);
+  });
+
+  it('resolves workspace display names via get(id), path fallback, and async list()', async () => {
+    const list = await listAvailableWorkspaces(
+      {
+        async resolveByPath() {
+          return undefined;
+        },
+        async list() {
+          return [
+            { id: 'ws-1', sessionIds: ['s1'] },
+            { id: 'ws-2', path: 'D:\\repo\\demo-app' },
+          ];
+        },
+        get(id: string) {
+          if (id === 'ws-1') return { id, title: 'Workspace One' };
+          if (id === 'ws-extra') return { id, name: 'Extra WS' };
+          return undefined;
+        },
+      },
+      ['ws-extra', 'ws-missing'],
+    );
+
+    expect(list).toEqual([
+      { id: 'ws-2', name: 'demo-app' },
+      { id: 'ws-extra', name: 'Extra WS' },
+      { id: 'ws-1', name: 'Workspace One' },
+    ]);
   });
 
   it('registers 14 core tools + 3 AI binding tools with zero name collisions, bumps refreshToken on writes, and validates unbound workspace', async () => {

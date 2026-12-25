@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Context as ClientContext } from '@deepseek-ai/cordis';
 import type { SlotMap } from '@deepseek-ai/dsh-client-ui-slots';
 import {
@@ -6,14 +6,24 @@ import {
   fetchBindings,
   fetchMyself,
   fetchSettings,
+  listProjects,
   saveBinding,
   saveSettings,
   type JiraSettingsPayload,
+  type ProjectDto,
   type RemoteFace,
   type WorkspaceBinding,
+  type WorkspaceOptionDto,
 } from './api.js';
+import { resolveBindingHeader } from './formatters.js';
+import { InlineBindingForm } from './panel/inlineBindingForm.js';
 import type { ConfigPageFormLike } from './types/dsh-host.js';
-import { JiraTooltip } from './ui/primitives.js';
+import {
+  JiraModalDialog,
+  JiraSelect,
+  JiraTooltip,
+  type JiraSelectOption,
+} from './ui/primitives.js';
 
 const SETTINGS_SECTION_SLOT = 'settings.section' as keyof SlotMap & string;
 export const SETTINGS_SECTION_ID = 'dsh-jira-panel';
@@ -29,6 +39,8 @@ export interface SettingsCardProps {
   api?: RemoteFace['credentials'] | null;
   configForm?: ConfigPageFormLike;
 }
+
+type SectionNotice = { text: string; isError?: boolean } | null;
 
 /**
  * Unified SettingsCard aligned with dsh-jenkins-panel UI guidelines:
@@ -54,16 +66,67 @@ export function SettingsCard(props: SettingsCardProps) {
   const [savedPanel, setSavedPanel] = useState({ defaultWidth: 560, refreshIntervalMs: 15_000 });
   const [bindings, setBindings] = useState<Record<string, WorkspaceBinding>>({});
   const [workspaceNames, setWorkspaceNames] = useState<Record<string, string>>({});
+  const [workspaces, setWorkspaces] = useState<WorkspaceOptionDto[]>([]);
+  const [workspaceApiSupported, setWorkspaceApiSupported] = useState(true);
+  const [loadingWorkspaces, setLoadingWorkspaces] = useState(false);
+  const [projects, setProjects] = useState<ProjectDto[]>([]);
+  const [bindingDialog, setBindingDialog] = useState<{
+    mode: 'add' | 'edit';
+    workspaceId: string;
+  } | null>(null);
 
   const [busy, setBusy] = useState(false);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [connNotice, setConnNotice] = useState<SectionNotice>(null);
+  const [panelNotice, setPanelNotice] = useState<SectionNotice>(null);
+  const [bindingNotice, setBindingNotice] = useState<SectionNotice>(null);
+
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const refreshBindingsData = useCallback(async (opts?: { minDurationMs?: number }) => {
+    const startedAt = Date.now();
+    setLoadingWorkspaces(true);
+    try {
+      const b = await fetchBindings();
+      const apiSupported = Array.isArray(b.workspaces);
+      const nextWorkspaces = apiSupported ? b.workspaces! : [];
+      if (mountedRef.current) {
+        setBindings(b.bindings);
+        setWorkspaceNames(b.workspaceNames ?? {});
+        setWorkspaceApiSupported(apiSupported);
+        setWorkspaces(nextWorkspaces);
+      }
+      return {
+        bindings: b.bindings,
+        workspaces: nextWorkspaces,
+        apiSupported,
+      };
+    } finally {
+      const minMs = opts?.minDurationMs ?? 0;
+      const remain = minMs > 0 ? Math.max(0, minMs - (Date.now() - startedAt)) : 0;
+      if (remain > 0) {
+        await new Promise((resolve) => setTimeout(resolve, remain));
+      }
+      if (mountedRef.current) {
+        setLoadingWorkspaces(false);
+      }
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
     const loadAll = async () => {
       try {
-        const [s, b] = await Promise.all([fetchSettings(), fetchBindings()]);
+        const [s, b, projs] = await Promise.all([
+          fetchSettings(),
+          fetchBindings(),
+          listProjects().catch(() => [] as ProjectDto[]),
+        ]);
         if (!active) return;
         const first = s.connections[0];
         if (first) {
@@ -83,8 +146,17 @@ export function SettingsCard(props: SettingsCardProps) {
         setSavedPanel({ ...s.panel });
         setBindings(b.bindings);
         setWorkspaceNames(b.workspaceNames ?? {});
+        const apiSupported = Array.isArray(b.workspaces);
+        setWorkspaceApiSupported(apiSupported);
+        setWorkspaces(apiSupported ? b.workspaces! : []);
+        setProjects(projs);
       } catch (err) {
-        if (active) setErrorMsg(err instanceof Error ? err.message : String(err));
+        if (active) {
+          setConnNotice({
+            text: err instanceof Error ? err.message : String(err),
+            isError: true,
+          });
+        }
       }
     };
     void loadAll();
@@ -97,10 +169,10 @@ export function SettingsCard(props: SettingsCardProps) {
     Number(defaultWidth) !== savedPanel.defaultWidth ||
     Number(refreshIntervalMs) !== savedPanel.refreshIntervalMs;
 
-  const handleSaveSettings = async () => {
+  const handleSaveSettings = async (section: 'conn' | 'panel') => {
+    const setNotice = section === 'conn' ? setConnNotice : setPanelNotice;
     setBusy(true);
-    setErrorMsg(null);
-    setStatusMsg(null);
+    setNotice(null);
     try {
       const trimmedUrl = connUrl.trim();
       const trimmedName = connName.trim() || 'default';
@@ -159,9 +231,12 @@ export function SettingsCard(props: SettingsCardProps) {
         await saveSettings(payload);
       }
       setSavedPanel({ ...payload.panel });
-      setStatusMsg('设置已保存');
+      setNotice({ text: section === 'conn' ? '设置已保存' : '配置已保存' });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setNotice({
+        text: err instanceof Error ? err.message : String(err),
+        isError: true,
+      });
     } finally {
       setBusy(false);
     }
@@ -169,8 +244,7 @@ export function SettingsCard(props: SettingsCardProps) {
 
   const handleTestConnection = async () => {
     setBusy(true);
-    setErrorMsg(null);
-    setStatusMsg(null);
+    setConnNotice(null);
     try {
       const trimmedUrl = connUrl.trim();
       const me = trimmedUrl
@@ -181,9 +255,12 @@ export function SettingsCard(props: SettingsCardProps) {
             ...(tokenInput.trim() ? { token: tokenInput.trim() } : {}),
           })
         : await fetchMyself();
-      setStatusMsg(`连接正常：${me.displayName} (${me.name})`);
+      setConnNotice({ text: `连接正常：${me.displayName} (${me.name})` });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setConnNotice({
+        text: err instanceof Error ? err.message : String(err),
+        isError: true,
+      });
     } finally {
       setBusy(false);
     }
@@ -191,7 +268,7 @@ export function SettingsCard(props: SettingsCardProps) {
 
   const handleRemoveBinding = async (wsId: string) => {
     setBusy(true);
-    setErrorMsg(null);
+    setBindingNotice(null);
     try {
       await saveBinding(wsId, null);
       setBindings((prev) => {
@@ -199,15 +276,97 @@ export function SettingsCard(props: SettingsCardProps) {
         delete next[wsId];
         return next;
       });
-      setStatusMsg(`已解绑工作区 ${workspaceNames[wsId] ?? wsId}`);
+      setBindingNotice({ text: `已解绑工作区 ${workspaceNames[wsId] ?? wsId}` });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setBindingNotice({
+        text: err instanceof Error ? err.message : String(err),
+        isError: true,
+      });
     } finally {
       setBusy(false);
     }
   };
 
   const bindingEntries = Object.entries(bindings);
+
+  const workspaceSelectOptions = useMemo<JiraSelectOption[]>(() => {
+    const nameCount = new Map<string, number>();
+    for (const ws of workspaces) {
+      nameCount.set(ws.name, (nameCount.get(ws.name) ?? 0) + 1);
+    }
+    const formatLabel = (ws: WorkspaceOptionDto, isBound: boolean): string => {
+      const duplicated = (nameCount.get(ws.name) ?? 0) > 1 && ws.name !== ws.id;
+      const base = duplicated ? `${ws.name} (${ws.id.slice(0, 8)})` : ws.name;
+      return isBound ? `${base}（已绑定）` : base;
+    };
+    const unbound = workspaces.filter((ws) => !(ws.id in bindings));
+    const bound = workspaces.filter((ws) => ws.id in bindings);
+    return [
+      ...unbound.map((ws) => ({ value: ws.id, label: formatLabel(ws, false) })),
+      ...bound.map((ws) => ({ value: ws.id, label: formatLabel(ws, true) })),
+    ];
+  }, [workspaces, bindings]);
+
+  const workspaceNameOf = (wsId: string): string | undefined =>
+    workspaceNames[wsId] ?? workspaces.find((w) => w.id === wsId)?.name;
+
+  const syncAddDialogWorkspace = useCallback(
+    async (opts?: { manual?: boolean }) => {
+      try {
+        const fresh = await refreshBindingsData({
+          minDurationMs: opts?.manual ? 450 : 0,
+        });
+        if (!mountedRef.current) return;
+        setBindingDialog((prev) => {
+          if (!prev || prev.mode !== 'add') return prev;
+          const stillValid = fresh.workspaces.some((w) => w.id === prev.workspaceId);
+          if (prev.workspaceId && stillValid) return prev;
+          const firstUnbound = fresh.workspaces.find((w) => !(w.id in fresh.bindings));
+          const nextId = firstUnbound?.id ?? fresh.workspaces[0]?.id ?? '';
+          return { mode: 'add', workspaceId: nextId };
+        });
+      } catch (err) {
+        if (mountedRef.current) {
+          setBindingNotice({
+            text: err instanceof Error ? err.message : String(err),
+            isError: true,
+          });
+        }
+      }
+    },
+    [refreshBindingsData],
+  );
+
+  const openAddBindingDialog = () => {
+    const firstUnbound = workspaces.find((ws) => !(ws.id in bindings));
+    const defaultId = firstUnbound?.id ?? workspaces[0]?.id ?? '';
+    setBindingsOpen(true);
+    setBindingDialog({ mode: 'add', workspaceId: defaultId });
+    void syncAddDialogWorkspace();
+  };
+
+  const handleDialogSaved = (wsId: string, next: WorkspaceBinding | null) => {
+    setBindings((prev) => {
+      const updated = { ...prev };
+      if (next === null) {
+        delete updated[wsId];
+      } else {
+        updated[wsId] = next;
+      }
+      return updated;
+    });
+    const resolvedName = workspaces.find((w) => w.id === wsId)?.name;
+    if (resolvedName) {
+      setWorkspaceNames((prev) => ({ ...prev, [wsId]: resolvedName }));
+    }
+    setBindingDialog(null);
+    setBindingNotice({
+      text:
+        next === null
+          ? `已解绑工作区 ${resolvedName ?? workspaceNames[wsId] ?? wsId}`
+          : `已保存工作区 ${resolvedName ?? workspaceNames[wsId] ?? wsId} 的绑定`,
+    });
+  };
   const currentRef = credentialRefOf(connName.trim() || 'default');
   const connSummary = connUrl.trim()
     ? `1 个连接 · 默认 ${connName.trim() || 'default'}`
@@ -304,7 +463,9 @@ export function SettingsCard(props: SettingsCardProps) {
             </div>
 
             <div className="jira_formOps">
-              {statusMsg && <span className="jira_opMessage">{statusMsg}</span>}
+              {connNotice && !connNotice.isError && (
+                <span className="jira_opMessage">{connNotice.text}</span>
+              )}
               <button
                 type="button"
                 className="jira_pillBtn"
@@ -316,22 +477,22 @@ export function SettingsCard(props: SettingsCardProps) {
               <button
                 type="button"
                 className="jira_pillBtn jira_pillBtnPrimary"
-                onClick={handleSaveSettings}
+                onClick={() => void handleSaveSettings('conn')}
                 disabled={busy}
               >
                 {busy ? '保存中…' : '保存设置'}
               </button>
             </div>
-            {errorMsg && (
+            {connNotice?.isError && (
               <div className="jira_formErr" role="alert">
-                {errorMsg}
+                {connNotice.text}
               </div>
             )}
           </div>
         )}
       </section>
 
-      {/* 块 2：更新配置 */}
+      {/* 块 2：更多配置 */}
       <section className="jira_fold" data-open={panelOpen || undefined}>
         <div className="jira_foldHead">
           <button
@@ -343,7 +504,7 @@ export function SettingsCard(props: SettingsCardProps) {
             <span className="jira_twist" aria-hidden="true">
               {panelOpen ? '▾' : '▸'}
             </span>
-            <span className="jira_foldName">更新配置</span>
+            <span className="jira_foldName">更多配置</span>
             <span className="jira_foldMeta">{panelSummary}</span>
             {panelDirty && <span className="jira_badge jira_badgePending">未保存</span>}
           </button>
@@ -380,16 +541,23 @@ export function SettingsCard(props: SettingsCardProps) {
               </div>
             </div>
             <div className="jira_formOps jira_foldOps">
-              {statusMsg && <span className="jira_opMessage">{statusMsg}</span>}
+              {panelNotice && !panelNotice.isError && (
+                <span className="jira_opMessage">{panelNotice.text}</span>
+              )}
               <button
                 type="button"
                 className="jira_pillBtn jira_pillBtnPrimary"
-                onClick={handleSaveSettings}
+                onClick={() => void handleSaveSettings('panel')}
                 disabled={busy}
               >
-                {busy ? '保存中…' : '保存更新配置'}
+                {busy ? '保存中…' : '保存配置'}
               </button>
             </div>
+            {panelNotice?.isError && (
+              <div className="jira_formErr" role="alert">
+                {panelNotice.text}
+              </div>
+            )}
           </div>
         )}
       </section>
@@ -413,22 +581,47 @@ export function SettingsCard(props: SettingsCardProps) {
             <span className="jira_foldName">工作区绑定</span>
             <span className="jira_foldMeta">{bindingEntries.length} 个绑定</span>
           </button>
+          <button
+            type="button"
+            className="jira_pillBtn jira_pillBtnPrimary jira_foldAddBtn"
+            onClick={openAddBindingDialog}
+            disabled={busy}
+          >
+            + 添加绑定
+          </button>
         </div>
 
         {bindingsOpen && (
           <div className="jira_foldBody">
+            {bindingNotice && (
+              <div
+                className={
+                  bindingNotice.isError
+                    ? 'jira_formErr jira_bindingNotice'
+                    : 'jira_opMessage jira_bindingNotice'
+                }
+                role={bindingNotice.isError ? 'alert' : 'status'}
+              >
+                {bindingNotice.text}
+              </div>
+            )}
             {bindingEntries.length === 0 ? (
               <div className="jira_settingEmpty">
-                暂无工作区绑定，可在 Jira 面板内联绑定或通过 AI 工具绑定。
+                暂无工作区绑定，可点击右上角「添加绑定」，或在 Jira 面板 / AI 工具中绑定。
               </div>
             ) : (
               <div className="jira_bindingList">
                 {bindingEntries.map(([wsId, b]) => {
-                  const wsName = workspaceNames[wsId];
+                  const wsName = workspaceNameOf(wsId);
                   const hasDistinctName = Boolean(wsName && wsName !== wsId);
+                  const headerInfo = resolveBindingHeader(b, projects);
+                  const showTitleText =
+                    headerInfo.isJql ||
+                    !headerInfo.projectKeyBadge ||
+                    headerInfo.primaryTitle !== headerInfo.projectKeyBadge;
                   return (
                     <div key={wsId} className="jira_bindingItem">
-                      <div className="jira_bindingItemInfo">
+                      <div className="jira_bindingCardHead">
                         <div className="jira_bindingWsRow">
                           <span className="jira_bindingWs">{wsName || wsId}</span>
                           {hasDistinctName && (
@@ -437,22 +630,41 @@ export function SettingsCard(props: SettingsCardProps) {
                             </JiraTooltip>
                           )}
                         </div>
-                        <span className="jira_foldMeta">
-                          {b.projectKey
-                            ? `项目 ${b.projectKey}`
-                            : b.label
-                              ? `${b.label} · JQL: ${b.jql ?? ''}`
-                              : `JQL: ${b.jql ?? ''}`}
-                        </span>
+                        <div className="jira_bindingCardOps">
+                          <button
+                            type="button"
+                            className="jira_pillBtn"
+                            onClick={() => setBindingDialog({ mode: 'edit', workspaceId: wsId })}
+                            disabled={busy}
+                          >
+                            编辑
+                          </button>
+                          <button
+                            type="button"
+                            className="jira_pillBtn jira_pillBtnDanger"
+                            onClick={() => handleRemoveBinding(wsId)}
+                            disabled={busy}
+                          >
+                            解绑
+                          </button>
+                        </div>
                       </div>
-                      <button
-                        type="button"
-                        className="jira_pillBtn jira_pillBtnDanger"
-                        onClick={() => handleRemoveBinding(wsId)}
-                        disabled={busy}
-                      >
-                        解绑
-                      </button>
+
+                      <div className="jira_bindingTargetRow">
+                        {showTitleText && (
+                          <span className="jira_bindingTargetName">{headerInfo.primaryTitle}</span>
+                        )}
+                        {headerInfo.projectKeyBadge && (
+                          <span className="jira_projectKeyPill">{headerInfo.projectKeyBadge}</span>
+                        )}
+                        {headerInfo.isJql && (
+                          <span className="jira_badge jira_badgeJql">JQL</span>
+                        )}
+                      </div>
+
+                      {b.jql && (
+                        <div className="jira_jqlBlock jira_mono">{b.jql}</div>
+                      )}
                     </div>
                   );
                 })}
@@ -461,6 +673,154 @@ export function SettingsCard(props: SettingsCardProps) {
           </div>
         )}
       </section>
+
+      {/* 添加 / 修改工作区绑定弹窗（C-10：与面板共用 InlineBindingForm 与 bindings.update） */}
+      <JiraModalDialog
+        open={bindingDialog !== null}
+        title={bindingDialog?.mode === 'edit' ? '修改工作区绑定' : '添加工作区绑定'}
+        onClose={() => setBindingDialog(null)}
+        dataAttr="data-dsh-jira-panel-settings-binding-dialog"
+      >
+        {bindingDialog && (
+          <div className="jira_settingsModalContent">
+            {bindingDialog.mode === 'add' ? (
+              <div className="jira_modalWsRow">
+                <div className="jira_modalWsHead">
+                  <span className="jira_modalWsLabel">目标工作区</span>
+                  {workspaceSelectOptions.length > 0 && (
+                    <button
+                      type="button"
+                      className="jira_modalWsRefreshBtn"
+                      data-loading={loadingWorkspaces || undefined}
+                      aria-busy={loadingWorkspaces}
+                      disabled={loadingWorkspaces}
+                      onClick={() => void syncAddDialogWorkspace({ manual: true })}
+                    >
+                      <svg
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        className={loadingWorkspaces ? 'jira_spin' : undefined}
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M21 12a9 9 0 1 1-2.64-6.36L21 8"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                        <path
+                          d="M21 3v5h-5"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                      <span>刷新</span>
+                    </button>
+                  )}
+                </div>
+                {workspaceSelectOptions.length > 0 ? (
+                  <>
+                    <div className="jira_modalWsSelectWrap">
+                      <JiraSelect
+                        ariaLabel="选择工作区"
+                        value={bindingDialog.workspaceId}
+                        options={workspaceSelectOptions}
+                        className="jira_modalWsSelect"
+                        onChange={(nextWsId) =>
+                          setBindingDialog({ mode: 'add', workspaceId: nextWsId })
+                        }
+                      />
+                      {loadingWorkspaces && (
+                        <div className="jira_modalWsLoadingBar" aria-hidden="true">
+                          <div className="jira_loadingBarThumb" />
+                        </div>
+                      )}
+                    </div>
+                    {bindingDialog.workspaceId &&
+                      workspaceNameOf(bindingDialog.workspaceId) &&
+                      workspaceNameOf(bindingDialog.workspaceId) !==
+                        bindingDialog.workspaceId && (
+                        <div className="jira_modalWsHintId jira_mono">
+                          工作区 ID：{bindingDialog.workspaceId}
+                        </div>
+                      )}
+                  </>
+                ) : loadingWorkspaces ? (
+                  <div className="jira_settingEmpty">正在读取 DSH 工作区列表…</div>
+                ) : (
+                  <div className="jira_modalWsEmpty">
+                    <span>
+                      {!workspaceApiSupported
+                        ? '未检测到后端工作区列表接口（更新插件后请重启 DSH 客户端以加载最新后端）。'
+                        : '当前 DSH 中未发现可用工作区，请先在 DSH 中打开一个工作区目录后再刷新。'}
+                    </span>
+                    <button
+                      type="button"
+                      className="jira_pillBtn"
+                      aria-busy={loadingWorkspaces}
+                      disabled={loadingWorkspaces}
+                      onClick={() => void syncAddDialogWorkspace({ manual: true })}
+                    >
+                      <svg
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        className={loadingWorkspaces ? 'jira_spin' : undefined}
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M21 12a9 9 0 1 1-2.64-6.36L21 8"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                        <path
+                          d="M21 3v5h-5"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                      <span>{!workspaceApiSupported ? '重试' : '刷新工作区'}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="jira_modalWsReadonly">
+                <span className="jira_bindingWs">
+                  {workspaceNameOf(bindingDialog.workspaceId) || bindingDialog.workspaceId}
+                </span>
+                {workspaceNameOf(bindingDialog.workspaceId) &&
+                  workspaceNameOf(bindingDialog.workspaceId) !== bindingDialog.workspaceId && (
+                    <span className="jira_bindingWsId jira_mono">
+                      {bindingDialog.workspaceId}
+                    </span>
+                  )}
+              </div>
+            )}
+
+            {bindingDialog.workspaceId.trim() &&
+            (bindingDialog.mode === 'edit' || workspaceSelectOptions.length > 0) ? (
+              <InlineBindingForm
+                workspaceId={bindingDialog.workspaceId.trim()}
+                initialBinding={bindings[bindingDialog.workspaceId.trim()] ?? null}
+                embeddedInModal
+                onSaved={(next) => handleDialogSaved(bindingDialog.workspaceId.trim(), next)}
+                onCancel={() => setBindingDialog(null)}
+              />
+            ) : null}
+          </div>
+        )}
+      </JiraModalDialog>
     </div>
   );
 }

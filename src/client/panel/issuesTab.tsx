@@ -68,6 +68,14 @@ function countActiveFilters(filter: IssueListFilter): number {
   );
 }
 
+export function parseTargetPage(raw: string, totalPages: number): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const num = Number.parseInt(trimmed, 10);
+  if (!Number.isFinite(num)) return null;
+  return Math.max(1, Math.min(Math.max(1, totalPages), num));
+}
+
 export function IssuesTab(props: { queryCtx: PanelQueryContext }) {
   const { queryCtx } = props;
   const {
@@ -84,6 +92,7 @@ export function IssuesTab(props: { queryCtx: PanelQueryContext }) {
   } = queryCtx;
 
   const [page, setPage] = useState(1);
+  const [pageInput, setPageInput] = useState('1');
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [projects, setProjects] = useState<ProjectDto[]>([]);
   const [statuses, setStatuses] = useState<StatusDto[]>([]);
@@ -172,6 +181,8 @@ export function IssuesTab(props: { queryCtx: PanelQueryContext }) {
   useEffect(() => {
     listChannelRef.current.abort();
     detailChannelRef.current.abort();
+    setListLoading(false);
+    setDetailLoading(false);
     setPage(1);
     setKeywordInput('');
     setFilter(DEFAULT_ISSUE_FILTER);
@@ -271,7 +282,7 @@ export function IssuesTab(props: { queryCtx: PanelQueryContext }) {
           setListError(formatClientError(err));
         }
       } finally {
-        if (!silent && listChannelRef.current.isCurrent(seq)) {
+        if (listChannelRef.current.isCurrent(seq)) {
           setListLoading(false);
         }
       }
@@ -303,7 +314,7 @@ export function IssuesTab(props: { queryCtx: PanelQueryContext }) {
           setDetailError(formatClientError(err));
         }
       } finally {
-        if (!silent && detailChannelRef.current.isCurrent(seq)) {
+        if (detailChannelRef.current.isCurrent(seq)) {
           setDetailLoading(false);
         }
       }
@@ -312,13 +323,17 @@ export function IssuesTab(props: { queryCtx: PanelQueryContext }) {
   );
 
   useEffect(() => {
+    setPageInput(String(page));
+  }, [page]);
+
+  useEffect(() => {
     if (!workspaceId || !binding) return;
     void loadList(page, pageSize, filter);
   }, [workspaceId, binding, bindingKey, page, pageSize, filterKey, loadList]);
 
-  // Periodic auto-polling ONLY when visible AND in list view (strictly silent, no loading indicator)
+  // Periodic auto-polling ONLY when visible, in list view, and no user load is active
   useEffect(() => {
-    if (!visible || !workspaceId || !binding || selectedKey !== null) return;
+    if (!visible || !workspaceId || !binding || selectedKey !== null || listLoading) return;
     const timer = setInterval(() => {
       void loadList(page, pageSize, filter, { silent: true });
     }, refreshIntervalMs);
@@ -328,6 +343,7 @@ export function IssuesTab(props: { queryCtx: PanelQueryContext }) {
     workspaceId,
     binding,
     selectedKey,
+    listLoading,
     refreshIntervalMs,
     page,
     pageSize,
@@ -520,6 +536,18 @@ export function IssuesTab(props: { queryCtx: PanelQueryContext }) {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const headerInfo = resolveBindingHeader(binding, projects, items);
   const wsDisplay = workspaceName ?? workspaceId;
+
+  const commitPageJump = () => {
+    const parsed = parseTargetPage(pageInput, totalPages);
+    if (parsed === null) {
+      setPageInput(String(page));
+      return;
+    }
+    setPageInput(String(parsed));
+    if (parsed !== page) {
+      setPage(parsed);
+    }
+  };
 
   const filterToggleTip = filterCollapsed
     ? activeFilterCount > 0
@@ -883,7 +911,7 @@ export function IssuesTab(props: { queryCtx: PanelQueryContext }) {
         )}
       </div>
 
-      {/* Floating bottom pagination bar with custom JiraSelect & JiraTooltip */}
+      {/* Floating bottom pagination bar with First/Prev/Jump/Next/Last controls */}
       <div className="jira_floatingPagination" data-dsh-jira-panel-pagination="">
         <span className="jira_muted jira_pageTotal">共 {total} 条</span>
         <div className="jira_paginationControls">
@@ -898,6 +926,25 @@ export function IssuesTab(props: { queryCtx: PanelQueryContext }) {
               setPage(1);
             }}
           />
+          <JiraTooltip content="首页" side="top">
+            <button
+              type="button"
+              className="jira_iconBtn"
+              aria-label="首页"
+              disabled={page <= 1 || listLoading}
+              onClick={() => setPage(1)}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M6 6v12M18 18l-6-6 6-6"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          </JiraTooltip>
           <JiraTooltip content="上一页" side="top">
             <button
               type="button"
@@ -906,7 +953,7 @@ export function IssuesTab(props: { queryCtx: PanelQueryContext }) {
               disabled={page <= 1 || listLoading}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <path
                   d="M15 18l-6-6 6-6"
                   stroke="currentColor"
@@ -917,20 +964,64 @@ export function IssuesTab(props: { queryCtx: PanelQueryContext }) {
               </svg>
             </button>
           </JiraTooltip>
-          <span className="jira_muted jira_mono jira_pageNum">
-            {page} / {totalPages}
-          </span>
+          <div className="jira_pageJumpGroup">
+            <JiraTooltip
+              content={totalPages > 1 ? '输入页码按回车跳转' : null}
+              side="top"
+            >
+              <input
+                type="text"
+                inputMode="numeric"
+                className="jira_pageJumpInput jira_mono"
+                aria-label="跳转页码"
+                value={pageInput}
+                disabled={totalPages <= 1 || listLoading}
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={(e) => setPageInput(e.target.value.replace(/[^\d]/g, ''))}
+                onBlur={commitPageJump}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    commitPageJump();
+                    e.currentTarget.blur();
+                  } else if (e.key === 'Escape') {
+                    setPageInput(String(page));
+                    e.currentTarget.blur();
+                  }
+                }}
+              />
+            </JiraTooltip>
+            <span className="jira_muted jira_mono jira_pageTotalSep">/ {totalPages}</span>
+          </div>
           <JiraTooltip content="下一页" side="top">
             <button
               type="button"
               className="jira_iconBtn"
               aria-label="下一页"
-              disabled={!listData?.hasMore || listLoading}
-              onClick={() => setPage((p) => p + 1)}
+              disabled={!listData?.hasMore || page >= totalPages || listLoading}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <path
                   d="M9 18l6-6-6-6"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          </JiraTooltip>
+          <JiraTooltip content="尾页" side="top">
+            <button
+              type="button"
+              className="jira_iconBtn"
+              aria-label="尾页"
+              disabled={page >= totalPages || listLoading}
+              onClick={() => setPage(totalPages)}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M18 6v12M6 18l6-6-6-6"
                   stroke="currentColor"
                   strokeWidth="1.9"
                   strokeLinecap="round"

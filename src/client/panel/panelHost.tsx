@@ -12,7 +12,11 @@ import { SettingsCard } from '../settingsCard.js';
 import { JiraTooltip } from '../ui/primitives.js';
 import { createRequestChannel } from './requestGuard.js';
 import { useSessionId } from './session.js';
-import { PANEL_TABS, type PanelQueryContext } from './tabs.js';
+import {
+  PANEL_TABS,
+  resolveTabExternalLink,
+  type PanelQueryContext,
+} from './tabs.js';
 import { registerWriteListener } from './writeListener.js';
 
 export interface PanelBodyProps {
@@ -34,7 +38,18 @@ export function PanelBody(props: PanelBodyProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const wsChannelRef = useRef(createRequestChannel());
+  const wsRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastServerTokenRef = useRef<number | null>(null);
+  const wasVisibleRef = useRef(visible);
+
+  const clearWsRetryTimer = useCallback(() => {
+    if (wsRetryTimerRef.current !== null) {
+      clearTimeout(wsRetryTimerRef.current);
+      wsRetryTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => clearWsRetryTimer(), [clearWsRetryTimer]);
 
   const loadSettingsSnapshot = useCallback(async () => {
     try {
@@ -45,37 +60,77 @@ export function PanelBody(props: PanelBodyProps) {
     }
   }, []);
 
-  const loadCurrentWorkspace = useCallback(async (sid: string | undefined) => {
-    if (!sid) {
-      wsChannelRef.current.abort();
-      setWorkspaceId(null);
-      setWorkspaceName(null);
-      setBinding(null);
-      return;
-    }
-    const { seq, signal } = wsChannelRef.current.begin();
-    try {
-      const res = await fetchCurrentWorkspace(sid, signal);
-      if (!wsChannelRef.current.isCurrent(seq)) return;
-      setWorkspaceId(res.workspaceId);
-      setWorkspaceName(res.workspaceName);
-      setBinding(res.binding);
-      lastServerTokenRef.current = res.refreshToken;
-    } catch {
-      if (!wsChannelRef.current.isCurrent(seq)) return;
-      setWorkspaceId(null);
-      setWorkspaceName(null);
-      setBinding(null);
-    }
-  }, []);
+  const loadCurrentWorkspace = useCallback(
+    async (
+      sid: string | undefined,
+      opts?: { preserveOnError?: boolean; retryAttemptsLeft?: number },
+    ) => {
+      clearWsRetryTimer();
+      if (!sid) {
+        wsChannelRef.current.abort();
+        setWorkspaceId(null);
+        setWorkspaceName(null);
+        setBinding(null);
+        return;
+      }
+      const attemptsLeft = opts?.retryAttemptsLeft ?? 0;
+      const scheduleRetry = (seq: number) => {
+        if (attemptsLeft <= 0) return;
+        const delayMs = attemptsLeft >= 2 ? 500 : 1200;
+        wsRetryTimerRef.current = setTimeout(() => {
+          wsRetryTimerRef.current = null;
+          if (wsChannelRef.current.isCurrent(seq)) {
+            void loadCurrentWorkspace(sid, {
+              preserveOnError: true,
+              retryAttemptsLeft: attemptsLeft - 1,
+            });
+          }
+        }, delayMs);
+      };
+
+      const { seq, signal } = wsChannelRef.current.begin();
+      try {
+        const res = await fetchCurrentWorkspace(sid, signal);
+        if (!wsChannelRef.current.isCurrent(seq)) return;
+        setWorkspaceId(res.workspaceId);
+        setWorkspaceName(res.workspaceName);
+        setBinding((prev) =>
+          JSON.stringify(prev) === JSON.stringify(res.binding) ? prev : res.binding,
+        );
+        lastServerTokenRef.current = res.refreshToken;
+        if (res.workspaceId === null && attemptsLeft > 0) {
+          scheduleRetry(seq);
+        }
+      } catch (err) {
+        if (!wsChannelRef.current.isCurrent(seq)) return;
+        if (err instanceof Error && err.name === 'AbortError') return;
+        if (!opts?.preserveOnError) {
+          setWorkspaceId(null);
+          setWorkspaceName(null);
+          setBinding(null);
+        }
+        scheduleRetry(seq);
+      }
+    },
+    [clearWsRetryTimer],
+  );
 
   useEffect(() => {
     void loadSettingsSnapshot();
   }, [loadSettingsSnapshot]);
 
   useEffect(() => {
-    void loadCurrentWorkspace(sessionId);
+    void loadCurrentWorkspace(sessionId, { retryAttemptsLeft: 2 });
   }, [sessionId, loadCurrentWorkspace]);
+
+  // Calibrate workspace binding once when panel becomes visible (e.g. expanded or tab switched back)
+  useEffect(() => {
+    const becameVisible = visible && !wasVisibleRef.current;
+    wasVisibleRef.current = visible;
+    if (becameVisible && sessionId) {
+      void loadCurrentWorkspace(sessionId, { preserveOnError: true, retryAttemptsLeft: 1 });
+    }
+  }, [visible, sessionId, loadCurrentWorkspace]);
 
   // Escape closes settings sheet
   useEffect(() => {
@@ -92,11 +147,12 @@ export function PanelBody(props: PanelBodyProps) {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [settingsOpen, sessionId, loadSettingsSnapshot, loadCurrentWorkspace]);
 
-  // Primary push channel via ctx.uiConversation.events; fallback refreshToken probe when unavailable
+  // Primary push channel via ctx.uiConversation.events; fallback refreshToken probe only when unavailable
   useEffect(() => {
     const watch = registerWriteListener(ctx, (toolName) => {
       if (toolName === 'jira_panel_bind' || toolName === 'jira_panel_unbind') {
-        void loadCurrentWorkspace(sessionId);
+        void loadCurrentWorkspace(sessionId, { preserveOnError: true, retryAttemptsLeft: 1 });
+        return;
       }
       setRefreshSignal((s) => s + 1);
     });
@@ -158,11 +214,11 @@ export function PanelBody(props: PanelBodyProps) {
     refreshSignal,
     onBindingChanged: (nextBinding) => {
       setBinding(nextBinding);
-      setRefreshSignal((s) => s + 1);
     },
   };
 
   const activeTab = PANEL_TABS.find((t) => t.id === activeTabId) ?? PANEL_TABS[0];
+  const externalLink = resolveTabExternalLink(activeTab, queryCtx);
   const credApi = (ctx as unknown as { remote?: RemoteFace }).remote?.credentials ?? null;
 
   return (
@@ -206,6 +262,35 @@ export function PanelBody(props: PanelBodyProps) {
         </div>
 
         <div className="jira_headerActions">
+          {externalLink && (
+            <JiraTooltip content={externalLink.label} side="bottom">
+              <a
+                className="jira_iconBtn"
+                href={externalLink.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={externalLink.label}
+                data-dsh-jira-panel-open-jira=""
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d="M15 3h6v6M10 14L21 3"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </a>
+            </JiraTooltip>
+          )}
           <JiraTooltip content="设置" side="bottom">
             <button
               type="button"

@@ -4,7 +4,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { checkShellBoundary } from '../scripts/check-boundary.mjs';
 import { checkCoreContractSync } from '../scripts/check-contract.mjs';
 import { createRequestChannel } from '../src/client/panel/requestGuard.js';
-import { stepWriteWatch } from '../src/client/panel/writeListener.js';
+import {
+  registerWriteListener,
+  stepWriteWatch,
+  type ConversationEventLike,
+} from '../src/client/panel/writeListener.js';
 import { pageModeOf } from '../src/client/pluginPageConfig.js';
 import { registerPanel } from '../src/client/panel/mount.js';
 import { registerPanelEntry } from '../src/client/entryIcon.js';
@@ -29,6 +33,11 @@ import {
   splitTrailingOrderBy,
   STATUS_FILTER_OPEN,
 } from '../src/client/filterJql.js';
+import { parseTargetPage } from '../src/client/panel/issuesTab.js';
+import {
+  resolveIssuesTabExternalUrl,
+  resolveTabExternalLink,
+} from '../src/client/panel/tabs.js';
 
 describe('client race protection, write watcher, slots & boundary checks (Tasks 2.1 ~ 2.3, 5.5)', () => {
   it('aborts prior in-flight request and drops stale requestSeq responses', () => {
@@ -126,6 +135,77 @@ describe('client race protection, write watcher, slots & boundary checks (Tasks 
     );
     expect(s7.fire).toBe(true);
     expect(s7.toolName).toBe('jira_assign_issue');
+  });
+
+  it('registerWriteListener consumes tool/call in start() and fires onMutated in update() (DSH runtime contract)', async () => {
+    let registeredDef:
+      | {
+          match: (e: ConversationEventLike) => { id: string; role: 'start' | 'update' } | null;
+          start: (ctx: unknown, match: { event: ConversationEventLike }) => unknown;
+          update: (ctx: { state: unknown }, match: { event: ConversationEventLike }) => unknown;
+        }
+      | undefined;
+
+    const fakeCtx = {
+      uiConversation: {
+        events: {
+          register: (def: typeof registeredDef) => {
+            registeredDef = def;
+            return () => {};
+          },
+        },
+      },
+    };
+
+    const fired: string[] = [];
+    const watch = registerWriteListener(fakeCtx as never, (toolName) => fired.push(toolName));
+    expect(watch.active).toBe(true);
+    expect(registeredDef).toBeDefined();
+
+    const states = new Map<string, unknown>();
+    const dispatch = (event: ConversationEventLike) => {
+      const m = registeredDef!.match(event);
+      if (!m) return;
+      if (m.role === 'start') {
+        // Real DSH runtime calls ONLY start() for role='start', never update()
+        states.set(m.id, registeredDef!.start({}, { event }));
+      } else {
+        const next = registeredDef!.update({ state: states.get(m.id) }, { event });
+        states.set(m.id, next);
+      }
+    };
+
+    // Historical replay before microtask arming -> must not fire
+    dispatch({ type: 'tool/call', data: { callId: 'hist-1', name: 'jira_panel_bind' } });
+    dispatch({
+      type: 'tool/result',
+      surfaceOp: 'append',
+      data: { message: { toolCallId: 'hist-1', isError: false } },
+    });
+    expect(fired).toEqual([]);
+
+    // Wait for queueMicrotask arming
+    await Promise.resolve();
+
+    // Armed successful jira_panel_bind -> fires once
+    dispatch({ type: 'tool/call', data: { callId: 'live-1', name: 'jira_panel_bind' } });
+    dispatch({
+      type: 'tool/result',
+      surfaceOp: 'append',
+      data: { message: { toolCallId: 'live-1', isError: false } },
+    });
+    expect(fired).toEqual(['jira_panel_bind']);
+
+    // Armed failed jira_panel_unbind -> does not fire
+    dispatch({ type: 'tool/call', data: { callId: 'live-2', name: 'jira_panel_unbind' } });
+    dispatch({
+      type: 'tool/result',
+      surfaceOp: 'append',
+      data: { message: { toolCallId: 'live-2', isError: true } },
+    });
+    expect(fired).toEqual(['jira_panel_bind']);
+
+    watch.dispose();
   });
 
   it('skips unavailable slots with warn and degrades gracefully without throwing', () => {
@@ -331,8 +411,57 @@ describe('client race protection, write watcher, slots & boundary checks (Tasks 
     expect(issuesSrc).not.toMatch(nativeTitleAttrRe);
     expect(detailSrc).not.toMatch(nativeTitleAttrRe);
     expect(hostSrc).not.toMatch(nativeTitleAttrRe);
-    expect(settingsSrc).toContain('更新配置');
+    expect(settingsSrc).toContain('更多配置');
     expect(settingsSrc).not.toContain('面板展示');
+    expect(settingsSrc).not.toContain('更新配置');
+  });
+
+  it('resolves tab-aware Jira external links and clamps direct page jump inputs', () => {
+    const base = 'https://jira.example.com/';
+    expect(
+      resolveIssuesTabExternalUrl({ connectionBaseUrl: base, binding: { projectKey: 'EAP' } }),
+    ).toEqual({
+      url: 'https://jira.example.com/projects/EAP/issues',
+      label: '在 Jira 中打开 EAP 的 Issues',
+    });
+    expect(
+      resolveIssuesTabExternalUrl({
+        connectionBaseUrl: base,
+        binding: { jql: 'project = "EAP" AND status != Done' },
+      }),
+    ).toEqual({
+      url: 'https://jira.example.com/issues/?jql=project%20%3D%20%22EAP%22%20AND%20status%20!%3D%20Done',
+      label: '在 Jira 中打开当前 JQL 查询',
+    });
+    expect(resolveIssuesTabExternalUrl({ connectionBaseUrl: base, binding: null })).toEqual({
+      url: 'https://jira.example.com/issues/?jql=',
+      label: '在 Jira 中打开全部 Issues',
+    });
+    expect(resolveIssuesTabExternalUrl({ connectionBaseUrl: 'javascript:alert(1)', binding: null })).toBeNull();
+
+    // Future tab without custom resolver falls back to Jira home
+    expect(
+      resolveTabExternalLink(
+        { id: 'future', label: 'Future', render: () => null },
+        {
+          workspaceId: null,
+          workspaceName: null,
+          binding: null,
+          connectionBaseUrl: base,
+          visible: true,
+          refreshIntervalMs: 15000,
+          refreshSignal: 0,
+          onBindingChanged: () => {},
+        },
+      ),
+    ).toEqual({ url: 'https://jira.example.com', label: '在 Jira 中打开' });
+
+    // Page jump clamping
+    expect(parseTargetPage('3', 10)).toBe(3);
+    expect(parseTargetPage('0', 10)).toBe(1);
+    expect(parseTargetPage('999', 10)).toBe(10);
+    expect(parseTargetPage('', 10)).toBeNull();
+    expect(parseTargetPage('abc', 10)).toBeNull();
   });
 
   it('passes shell boundary check (C-01, C-11) and contract sync check (C-15)', async () => {

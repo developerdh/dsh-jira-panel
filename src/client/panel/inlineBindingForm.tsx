@@ -48,6 +48,7 @@ export function InlineBindingForm(props: InlineBindingFormProps) {
     setProjectKey(initialBinding?.projectKey ?? '');
     setJql(initialBinding?.jql ?? '');
     setLabel(initialBinding?.label ?? '');
+    setComboOpen(false);
     setError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceId, sessionId]);
@@ -64,7 +65,7 @@ export function InlineBindingForm(props: InlineBindingFormProps) {
       active = false;
       ctrl.abort();
     };
-  }, [workspaceId]);
+  }, []);
 
   useEffect(() => {
     if (!comboOpen) return;
@@ -151,7 +152,6 @@ export function InlineBindingForm(props: InlineBindingFormProps) {
             placeholder="输入或选择项目 KEY（例如 PROJ）"
             value={projectKey}
             autoComplete="off"
-            autoFocus={embeddedInModal}
             onFocus={() => {
               setComboIdx(0);
               setComboOpen(true);
@@ -222,7 +222,6 @@ export function InlineBindingForm(props: InlineBindingFormProps) {
               value={label}
               onChange={(e) => setLabel(e.target.value)}
               maxLength={64}
-              autoFocus={embeddedInModal}
               disabled={busy}
             />
           </div>

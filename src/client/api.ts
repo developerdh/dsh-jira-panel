@@ -147,6 +147,11 @@ export interface CommentDto {
   updated: string;
 }
 
+export interface WorkspaceOptionDto {
+  id: string;
+  name: string;
+}
+
 export interface ProjectDto {
   id: string;
   key: string;
@@ -221,6 +226,7 @@ export const fetchBindings = () =>
   callApi<{
     bindings: Record<string, WorkspaceBinding>;
     workspaceNames?: Record<string, string>;
+    workspaces?: WorkspaceOptionDto[];
   }>('bindings.get');
 export const saveBinding = (workspaceId: string, binding: WorkspaceBinding | null) =>
   callApi<{ workspaceId: string; binding: WorkspaceBinding | null }>('bindings.update', {
