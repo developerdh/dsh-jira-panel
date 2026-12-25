@@ -7,7 +7,11 @@ Defines configuration owned by the dsh shell: connections, credential references
 ## ADDED Requirements
 
 ### Requirement: 连接配置
-系统 SHALL 在数据模型上支持多个命名连接与一个默认连接，配置界面首期仅呈现单连接；每个连接保存地址、认证引用、超时及预留的 `deploymentMode?`/`apiVersion?`，token 仅以宿主凭据引用形式保存，预留字段首期 UI 不暴露（D-03、D-22）。
+系统 SHALL 在数据模型上支持多个命名连接与一个默认连接，配置界面首期仅呈现单连接；每个连接保存地址、认证引用、超时及预留的 `deploymentMode?`/`apiVersion?`，token 仅以宿主凭据引用形式保存，预留字段首期 UI 不暴露；`connections` 为空时 MUST 允许 `defaultConnection` 为空或 `undefined`，非空时 MUST 匹配 `connections` 中某项（大小写不敏感）。
+
+#### Scenario: 初始空配置校验
+- **WHEN** 插件首次安装且 `connections` 为空数组、`defaultConnection` 为空或 `undefined`
+- **THEN** 配置校验通过，系统进入未配置连接状态
 
 #### Scenario: 配置单连接
 - **WHEN** 用户在配置页填写连接地址与凭据并保存
@@ -18,7 +22,7 @@ Defines configuration owned by the dsh shell: connections, credential references
 - **THEN** 系统拒绝保存并提示命名冲突
 
 ### Requirement: 配置分区更新与绑定唯一写入
-系统 SHALL 使 `settings.update` 仅原子更新 `connections`、`defaultConnection`、`panel` 三项且不含 `workspaceBindings`；`workspaceBindings` MUST 仅经 `bindings.update` 写入（按 `workspaceId` 合并，`binding: null` 解绑），配置页、面板内联与 AI 绑定工具共用同一 host 绑定读写函数；孤儿绑定保留不自动清理（D-18、D-47、D-55）。
+系统 SHALL 使 `settings.update` 仅原子更新 `connections`、`defaultConnection`、`panel` 三项且不含 `workspaceBindings`；`workspaceBindings` MUST 仅经 `bindings.update` 写入（按 `workspaceId` 合并，`binding: null` 解绑），配置页、面板内联与 AI 绑定工具共用同一 host 绑定读写函数，且 host 侧持久化写入 MUST 经进程内串行队列执行以防并发覆盖；孤儿绑定保留不自动清理。
 
 #### Scenario: 保存连接配置不影响绑定
 - **WHEN** 用户在配置页保存连接与面板配置
@@ -38,10 +42,10 @@ Defines configuration owned by the dsh shell: connections, credential references
 
 #### Scenario: 非法绑定写入
 - **WHEN** 提交的绑定包含非法项目 KEY、超限 JQL 或控制字符
-- **THEN** 系统经 core `normalizeScope` 校验后返回 `validation`，绑定不落库（D-44）
+- **THEN** 系统经 core `normalizeScope` 校验后返回 `validation`，绑定不落库
 
 ### Requirement: 面板展示配置
-系统 SHALL 提供面板默认宽度（360~960，默认 560）与可见时刷新间隔（5000~120000，默认 15000）配置项，并对非法数值进行校验（D-22）。
+系统 SHALL 提供面板默认宽度（360~960，默认 560）与可见时刷新间隔（5000~120000，默认 15000）配置项，并对非法数值进行校验。
 
 #### Scenario: 设置刷新间隔
 - **WHEN** 用户设置超出允许范围的刷新间隔
