@@ -1,14 +1,109 @@
 # dsh-jira-panel
 
-deepseek-harness（dsh）Jira 只读侧边栏面板插件：按工作区绑定展示 Issue 列表（默认每页 30 条，面板内可调页大小与翻页）与只读详情（wiki 安全渲染、扩展与自定义字段区、附件与 Jira 页面跳转链接），提供连接与工作区绑定配置界面，并把 `@jira-bridge/core` 的 14 个 Jira 工具注册进 dsh 对话，由 AI 经工具完成评论、流转与指派。
+[![license](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
-## 目录
+面向 Jira Data Center 的 [DeepSeek Harness](https://www.deepseek.com) (dsh) 插件：提供按工作区绑定的只读侧边栏 Issue 面板，并将 [`@jira-bridge/core`](https://github.com/developerdh/jira-bridge) 的 14 个 Jira 工具与 3 个工作区绑定工具注册进 dsh 对话，由 AI 经工具完成评论、状态流转与指派。
 
-- `docs/design.md`：本壳实现设计与接口契约
-- `docs/environment.md`：环境前置、验证入口、依赖 core 的联调方式
-- `openspec/`：能力规格与任务清单（未归档在 `openspec/changes/`，已归档在 `openspec/specs/`）
-- `AGENTS.md`：跨仓引用规则与硬约束
+> DeepSeek Harness (dsh) plugin for Jira Data Center: workspace-bound read-only Jira sidebar panel, unified settings surfaces, AI workspace-binding tools, and `@jira-bridge/core` 14-tool integration.
 
-## 契约与约束依赖
+## 功能
 
-跨仓版本以本仓 `package.json` 精确依赖的 `@jira-bridge/core` 版本为唯一锚点；随 `@jira-bridge/core` 同版本核对 `core-contract.md`（对外契约）与 `07-config-and-constraints.md`（`C-01`~`C-15` 硬约束）两份规范文件，不复制正文（C-15）。
+- **只读侧边栏面板（client 半）**：接入 dsh 官方右侧栏与左侧栏全局面板列表，按当前工作区绑定展示 Issue 列表（默认每页 30 条，面板内可调页大小与翻页）与只读详情（wiki 白名单安全渲染、扩展与自定义字段区、附件清单与 Jira 页面跳转链接）。未绑定工作区时不查询、不展示记录，并提供内联绑定表单。
+- **AI 工具（host 半）**：注册 [`@jira-bridge/core`](https://github.com/developerdh/jira-bridge) 的 14 个 `jira_*` 工具（JQL 搜索、Issue 详情与评论、带必填字段校验的状态流转、指派，以及用户/项目/状态/字段/问题类型/创建元数据只读查询）和 3 个工作区绑定工具（`jira_panel_get_binding`、`jira_panel_bind`、`jira_panel_unbind`）。写操作或绑定更新成功后自动刷新面板。
+- **连接与凭据隔离**：Jira PAT（Bearer Token）统一交由 dsh 凭据服务管理（credential-ref），配置与日志不落明文；client 半仅通过 `/jira/api/*` POST 路由通信，不直接接触 Token。
+- **三处同源配置页**：① 宿主设置页分区；② 插件管理页配置槽位（`plugins.bundle.config` / `plugins.row.config`）；③ 面板头部齿轮覆盖层。连接配置与工作区绑定写入分离并串行化，避免并发覆盖。
+- **快捷键**：命令 `jira.panel`，桌面端 `Ctrl+K`（macOS `Cmd+K`）、Web 端 `Ctrl+Alt+K`（macOS `Cmd+Alt+K`）。
+
+## 界面预览
+
+| 右侧栏 Issue 列表 | Issue 只读详情（Wiki / 自定义字段 / 评论） |
+|---|---|
+| ![Issue 列表](./assets/screenshots/01-issues-list.png) | ![Issue 详情](./assets/screenshots/02-issue-detail.png) |
+
+| 面板内设置覆盖层 | 宿主设置页配置卡片 |
+|---|---|
+| ![面板内设置覆盖层](./assets/screenshots/03-settings-overlay.png) | ![设置页配置卡片](./assets/screenshots/04-settings-page.png) |
+
+## 安装
+
+前置要求：
+- Node.js ≥ 22.0.0、pnpm ≥ 10.0.0（仅本地构建时需要）
+- DeepSeek Harness（dsh）`^0.2.0-rc.2` 或 `^0.3.0-rc.1`（web profile）
+- Jira Data Center（已针对 v8.21.0 REST API v2 验证）及具备对应项目权限的 Personal Access Token（PAT）
+
+```sh
+# npm 发布版（发布后使用）
+dsh plugin --profile <name> add dsh-jira-panel@<version>
+```
+
+也可以直接从 GitHub 或 Release 产物安装：
+
+```sh
+npm install github:developerdh/dsh-jira-panel
+# 或下载 Release 中的 .tgz 包
+npm install ./dsh-jira-panel-<version>.tgz
+```
+
+安装后在 dsh 设置页配置 Jira 连接（URL、超时）与 PAT 凭据，打开面板后为当前工作区绑定项目 KEY 或 JQL 即可开始使用。
+
+## 配置速览
+
+| 配置项 | 默认值 | 说明 |
+|---|---|---|
+| `connections` | `[]` | Jira 连接清单（`name` / `url` / `authRef` / `timeoutMs`，`timeoutMs` 默认 30000，范围 1000–120000） |
+| `defaultConnection` | `""` | 缺省连接名（连接列表非空时默认取第一项） |
+| `workspaceBindings` | `{}` | 工作区到查询范围（`projectKey` 或 `jql`，二者互斥）的映射，仅经绑定入口写入 |
+| `panel.defaultWidth` | `560` | 右侧栏面板默认宽度（360–960） |
+| `panel.refreshIntervalMs` | `15000` | 面板可见时的列表轮询间隔（5000–120000） |
+
+## 本地开发
+
+```sh
+pnpm install
+pnpm verify     # 依次执行 typecheck、build、check:boundary、check:contract、test
+```
+
+单独执行各项检查：
+
+```sh
+pnpm build            # host 半（tsup）+ client 半（esbuild → ModuleLoader 协议产物）
+pnpm typecheck        # tsc 双 tsconfig
+pnpm check:boundary   # 依赖方向边界检查
+pnpm check:contract   # 核对随 @jira-bridge/core 发布的契约与硬约束
+pnpm test             # vitest 单测
+```
+
+挂载调试：使用仓库根目录的 `cordis.patch.yml` 插入本地插件（`dsh web --patch ./cordis.patch.yml`）。
+
+## 文档
+
+| 文档 | 内容 |
+|---|---|
+| [docs/design.md](./docs/design.md) | 架构设计、host/client 接入、工作区绑定、路由与配置契约 |
+| [docs/ui-guidelines.md](./docs/ui-guidelines.md) | 界面规范：主题令牌、布局、容器查询、只读面板与可访问性约定 |
+| [docs/environment.md](./docs/environment.md) | 环境前置、跨仓依赖 `@jira-bridge/core` 与联调验证入口 |
+| [docs/reference-facts.md](./docs/reference-facts.md) | 已核实的 dsh 宿主槽位与 API 事实 |
+| [CHANGELOG.md](./CHANGELOG.md) | 版本更新日志 |
+| [CONTRIBUTING.md](./CONTRIBUTING.md) | 开发环境、提交规范、PR 与跨仓发布流程 |
+| [SECURITY.md](./SECURITY.md) | 安全策略与漏洞私密报告方式 |
+
+跨仓核心能力与 14 个工具的完整契约由 [`jira-bridge`](https://github.com/developerdh/jira-bridge) 维护，本仓以 `package.json` 精确依赖的 `@jira-bridge/core` 版本为锚点，随包核对 `core-contract.md` 与 `07-config-and-constraints.md`。
+
+## 参与贡献
+
+欢迎在 GitHub 仓库的 Issues 与 Pull Requests 中提交反馈与贡献：缺陷请选用 Bug 反馈模板，功能建议请选用功能建议模板，贡献规范见 [CONTRIBUTING.md](./CONTRIBUTING.md)。安全漏洞请按 [SECURITY.md](./SECURITY.md) 私密报告，不要创建公开 Issue。
+
+## 兼容性
+
+| 插件版本 | dsh 版本 | `@jira-bridge/core` | 说明 |
+|---|---|---|---|
+| 0.1.0 | `^0.2.0-rc.2` 或 `^0.3.0-rc.1` | `0.1.0` | 首个公开版本，支持 Jira Data Center v8.21 REST API v2 |
+
+## 商标声明
+
+- **Jira®** 是 Atlassian Pty Ltd 的注册商标。
+- 本插件为独立的第三方开源项目，与 Atlassian 无任何隶属、赞助或背书关系；文中提及 Jira 仅用于说明兼容性与集成目标。
+
+## License
+
+[MIT](./LICENSE)

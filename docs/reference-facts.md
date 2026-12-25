@@ -1,6 +1,6 @@
 # DSH 宿主实测事实基线
 
-本文件记录 `dsh-jira-panel` 编码前对照同型已实测插件 `dsh-jenkins-panel`（目标兼容范围 DSH `^0.2.0-rc.2 || ^0.3.0-rc.1`）核验的宿主 API 签名、槽位约定、刷新机制与构建产物规范。行为契约以 `openspec/` 与随 `@jira-bridge/core` 发布的规范文件为准。
+本文件记录 `dsh-jira-panel` 针对 DSH `^0.2.0-rc.2 || ^0.3.0-rc.1` 核验的宿主 API 签名、槽位约定、刷新机制与构建产物规范。行为契约以 `openspec/` 与随 `@jira-bridge/core` 发布的规范文件为准。
 
 ---
 
@@ -147,7 +147,7 @@
 - **包元数据（`package.json` & `.npmrc`）**：
   - `"type": "module"`、`"main": "lib/index.js"`、`"exports": { ".": "./lib/index.js", "./client": "./lib/client.js", "./package.json": "./package.json" }`；
   - `peerDependencies` 兼容 DSH `^0.2.0-rc.2 || ^0.3.0-rc.1` 与 React `^18.0.0 || ^19.0.0`；
-  - `dependencies` 精确依赖 `@jira-bridge/core` `0.1.0`（首期本地包接入）与 `@deepseek-ai/schemastery`；
+  - `dependencies` 精确依赖 `@jira-bridge/core` `0.1.0` 与 `@deepseek-ai/schemastery`；
   - `dsh.bundle.patch: "./cordis.patch.yml"`，`dsh.client: { platform: "web", inject: [...], external: ["react", "react-dom", "react/jsx-runtime", "react-dom/client"] }`；
   - `.npmrc` 配置 `auto-install-peers=true`；Client 侧宿主类型按公开 `.d.ts` 最小面本地镜像（避免拉起完整宿主依赖图）。
 - **Host 构建**：`tsup` 编译 `src/index.ts` → `lib/index.js`（Node ESM，保持 Cordis/Schemastery/React external）。

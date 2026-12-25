@@ -1,10 +1,14 @@
 overrides:
   "@deepseek-ai/cordis": "4.0.4"
   "@deepseek-ai/schemastery": "3.18.4"
-  "@jira-bridge/core": "file:../jira-bridge/packages/core"
 
 onlyBuiltDependencies:
   - esbuild
 
 allowBuilds:
-  esbuild: set this to true or false
+  esbuild: true
+
+# pnpm 12 默认 minimumReleaseAge=1440 分钟；仅对刚发布的 0.1.0 豁免，
+# 待发布满 24 小时后可移除本项。
+minimumReleaseAgeExclude:
+  - "@jira-bridge/core@0.1.0"

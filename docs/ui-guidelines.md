@@ -1,0 +1,92 @@
+# 界面规范（UI Guidelines）
+
+本规范规定 `dsh-jira-panel` Web 界面（设置页分区、插件管理页配置、面板内设置覆盖层、右侧栏 Issue 列表与只读详情视图）的布局、视觉令牌、组件与交互约束。新增或修改界面时应遵循本规范；确需调整时先更新本规范再改代码。
+
+## 1. 隔离与样式组织
+
+- 所有类名统一使用 `jira_` 前缀，数据属性使用 `data-dsh-jira-panel-*`，避免与宿主及其他已装插件冲突（C-11）。
+- 样式集中维护在 `src/client/jira.module.css`，构建期由 `scripts/build-client.mjs` 注入 `<style data-plugin="dsh-jira-panel">`。
+- 尺寸、列宽与响应式阈值统一写在 CSS 中，TSX 内不散落硬编码视觉常量。
+- 品牌与入口图标统一复用 `src/client/ui/panelIcon.tsx`（`IssueBoardIcon`）的原创看板 SVG，使用 `currentColor` 适配浅/深色主题；插件管理页图标使用随包发布的 `assets/icon.png`（透明底），不得使用或仿绘 Atlassian / Jira 官方商标图形。
+
+## 2. 颜色与主题令牌
+
+所有颜色均取自 `--jira-*` CSS 变量（`:root` 浅色主题，`body[data-ds-dark-theme]` 深色主题覆盖），不在组件中写死色值：
+
+| 用途 | 令牌 |
+|---|---|
+| 面板底 / 基础底 / 卡片底 / 输入底 / 代码底 | `--jira-bg-panel` / `--jira-bg-base` / `--jira-bg-elev` / `--jira-bg-field` / `--jira-bg-code` |
+| 主文本 / 次文本 / 弱文本 | `--jira-text` / `--jira-text-2` / `--jira-text-3` |
+| 常规描边 / 强描边 | `--jira-border` / `--jira-border-strong` |
+| 强调色 / 淡底 / 强淡底 / 强调描边 | `--jira-accent` / `--jira-accent-soft` / `--jira-accent-soft2` / `--jira-accent-border` |
+| 悬停底 / 强悬停底 | `--jira-hover` / `--jira-hover-strong` |
+| 成功 / 失败 | `--jira-st-ok` / `--jira-st-fail` |
+| 状态分类点（To Do / In Progress / Done / Unknown） | `--jira-st-todo` / `--jira-st-progress` / `--jira-st-done` / `--jira-st-unknown` |
+| 语义徽标色板（状态 / 类型 / 优先级） | `--jira-b-todo-*`、`--jira-b-prog-*`、`--jira-b-done-*`、`--jira-b-bug-*`、`--jira-b-story-*`、`--jira-b-task-*`、`--jira-b-epic-*`、`--jira-b-prio-hi-*`、`--jira-b-prio-med-*` |
+| 圆角 | `--jira-radius-s`（6px）/ `--jira-radius-m`（8px）/ `--jira-radius-xl`（12px） |
+| 阴影 | `--jira-shadow-card` / `--jira-shadow-card-hover` / `--jira-shadow-float` |
+
+浮层（下拉菜单、说明气泡、设置覆盖层）必须使用不透明背景令牌（如 `--jira-bg-panel`、`--jira-bg-elev2`），不得直接透明穿透底层列表内容。
+
+## 3. 布局与响应式
+
+### 3.1 配置卡片与折叠块
+
+- 配置容器 `.jira_settingsCard` 宽度 `100%`、`max-width: 760px`、`margin: 0 auto` 水平居中，卡片间距 `16px`。
+- 折叠块 `.jira_fold` 统一采用 `border-radius: var(--jira-radius-xl)` 与 `var(--jira-shadow-card)`；块头 `.jira_foldHead` 结构为 **展开指示 + 名称（`13.5px / 600`）+ 实时状态摘要（`11px`，单行省略）**，整行由 `<button aria-expanded>` 承载。
+- 字段栅格 `.jira_fields` 默认两列（`grid-template-columns: 1fr 1fr; column-gap: 24px`），长字段（如 URL、JQL）通过 `.jira_fieldWide`（`grid-column: 1 / -1`）独占整行。
+- 字段行 `.jira_field` 采用 `grid-template-columns: 64px 1fr; column-gap: 10px`，标签左对齐不换行，`padding-top: 9px` 与输入框首行对齐。
+
+### 3.2 窄容器适配（容器查询）
+
+面板宽度与浏览器视口无关，窄容器降列必须使用 **CSS 容器查询**（`container-type: inline-size`），不得使用视口媒体查询：
+
+```css
+.jira_settingsSheet { container-type: inline-size; }
+@container (max-width: 400px) {
+  .jira_settingsSheet .jira_fields { grid-template-columns: 1fr; }
+}
+```
+
+### 3.3 面板内设置覆盖层
+
+- `.jira_settingsSheet` 使用 `position: absolute; inset: 0; z-index: 20` 覆盖面板内容区，头部保持可见可点；内部主体 `.jira_settingsSheetBody` 独立滚动（`flex: 1; min-height: 0; overflow: auto`）。
+- 与宿主设置页、插件管理页复用同一 `SettingsCard` 组件，确保三处入口读写同源、文案与交互一致。
+
+## 4. 组件与排版
+
+### 4.1 字号档位
+
+| 场景 | 字号 | 说明 |
+|---|---|---|
+| 块标题 / 覆盖层标题 | `13.5px` / `600` | 折叠块头、面板顶栏 |
+| 常规正文 / 输入值 / 标签 | `12.5px`–`13px` | 表单标签与输入框 |
+| 按钮 / 列表次要信息 / 回执 | `12px` | 动作按钮、评论元信息 |
+| 摘要 / 单位 / 错误提示 / 辅助说明 | `11px`–`11.5px` | 单位后缀（`ms`、`px`）、校验告警 |
+
+### 4.2 输入框、按钮与动作行
+
+- 输入框（`.jira_field input`、`.jira_input`、`.jira_textarea`）统一 `box-sizing: border-box`、`padding: 8px 11px`、`border-radius: var(--jira-radius-m)`；聚焦态使用 `--jira-accent` 描边与 `0 0 0 2px var(--jira-accent-soft)` 外环。
+- 按钮分为常规（`.jira_pillBtn`）、主操作（`.jira_primaryBtn` / `.jira_pillBtnPrimary`）、危险（`.jira_dangerBtn` / `.jira_pillBtnDanger`）与图标按钮（`.jira_iconBtn`）；忙碌或不可写时禁用（`opacity: 0.55`）。
+- 动作行 `.jira_formOps` / `.jira_foldOps` 按钮间距 `8px`、右对齐，校验错误 `.jira_formErr` 使用 `--jira-st-fail` 与 `role="alert"`。
+
+### 4.3 只读面板与 Wiki 排版
+
+- 面板严格保持**只读**，不提供评论输入、状态流转或指派表单（C-14）；列表行展示状态点（按 `statusCategory` 着色）、Key、Summary、状态/类型/优先级徽标、指派人与更新时间。
+- 详情页的描述、评论及文本类扩展/自定义字段统一经白名单 wiki 渲染器输出，禁止 `<img>`、`script`、`iframe` 与危险协议；超长扩展/自定义字段默认折叠并提供「展开/收起」开关。
+- 列表可见时按 `panel.refreshIntervalMs` 轮询，但**不得重置或关闭未提交的内联绑定表单**；详情态不自动重绘打断阅读。
+
+## 5. 可访问性
+
+- 折叠头使用 `<button aria-expanded>`，图标按钮必须提供 `aria-label`，装饰性 SVG 标注 `aria-hidden="true"`。
+- 校验错误与请求失败提示使用 `role="alert"`；提示气泡经 `JiraTooltip`（portal 定位）实现，不使用浏览器原生 `title` 属性承载复杂说明。
+- 键盘可 Tab 遍历所有可交互控件，支持 `Esc` 关闭浮层与覆盖层。
+
+## 6. 提交前检查清单
+
+- [ ] 新增类名与属性均使用 `jira_` / `data-dsh-jira-panel-*` 前缀，未写死浅/深色绝对色值？
+- [ ] 设置卡片居中且 `max-width: 760px`，窄容器通过 `@container` 降单列？
+- [ ] 设置页、插件管理页、面板覆盖层三处入口复用同一 `SettingsCard` 且行为一致？
+- [ ] 面板未引入写操作入口，wiki 渲染与附件链接遵守白名单约束？
+- [ ] 轮询刷新不打断用户正在填写的内联绑定表单与详情阅读？
+- [ ] 本地运行 `pnpm verify`（`typecheck` + `build` + `check:boundary` + `check:contract` + `test`）全部通过？

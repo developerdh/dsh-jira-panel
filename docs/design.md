@@ -24,7 +24,7 @@ dsh 插件壳仅依赖 `@jira-bridge/core`，负责 dsh 运行时接入、工作
 | `plugins.bundle.config` / `plugins.row.config` | 插件管理页配置入口，与设置页同源 `SettingsCard` | 各自槽位未就绪记录 `warn` 并跳过注册 |
 | 快捷键 | 命令 `jira.panel`，语义键 `K`：桌面 `primary+K`、Web `primary+alt+K`，与已装插件隔离 | — |
 
-- 槽位注册不等待、不重试：可用即注册，不可用记录 `warn` 并放弃该入口注册，不抛未捕获异常、不影响其它入口。宿主槽位 API 签名待实测核验，结果写入 `docs/reference-facts.md` 后作为实现依据。
+- 槽位注册不等待、不重试：可用即注册，不可用记录 `warn` 并放弃该入口注册，不抛未捕获异常、不影响其它入口。已核实的宿主槽位 API 签名见 `docs/reference-facts.md`。
 - 面板头部齿轮打开覆盖层，复用同一 `SettingsCard`。
 - 样式：单文件 CSS + 构建期改写为自执行 JS 注入 `<style data-plugin="dsh-jira-panel">`；`:root` 浅色与 `body[data-ds-dark-theme]` 深色 token 覆盖；`jira_` 类名前缀与 `data-dsh-jira-panel-*` 属性；浮层不透明基底；wiki 渲染内容需覆盖标题、粗体、代码块、链接、列表样式。
 

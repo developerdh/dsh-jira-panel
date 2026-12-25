@@ -1,0 +1,70 @@
+name: Bug 反馈
+description: 报告缺陷（面板显示异常、工作区绑定失效、工具调用失败、配置不生效等）
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        安全漏洞请勿在此提交，见 [SECURITY.md](../blob/main/SECURITY.md)。
+        如问题属于底层 Jira REST API 或 14 个核心工具契约，也可以在 `developerdh/jira-bridge` 仓库提交 Issue。
+
+  - type: input
+    id: plugin-version
+    attributes:
+      label: 插件版本
+      description: `dsh plugin list` 里的 dsh-jira-panel 版本，或 tgz 文件名
+      placeholder: 0.1.0
+    validations:
+      required: true
+
+  - type: input
+    id: dsh-version
+    attributes:
+      label: dsh 版本与 profile
+      placeholder: dsh 0.3.0-rc.1（web profile）
+    validations:
+      required: true
+
+  - type: input
+    id: jira-version
+    attributes:
+      label: Jira 版本
+      placeholder: Jira Data Center 8.21.0（可选，涉及 API 行为时请填）
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 现象
+      description: 实际发生了什么，期望是什么
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开右侧栏 Jira 面板
+        2. 绑定项目或 JQL
+        3. ……
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志 / 截图
+      description: |
+        dsh 终端日志（去掉 PAT 与内网地址等敏感信息）、浏览器控制台报错、面板截图。
+        请勿粘贴 Jira PAT。
+      render: shell
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 确认
+      options:
+        - label: 我已搜索过现有 Issue，没有重复
+          required: true
+        - label: 我已移除日志中的 PAT / 内网地址等敏感信息
+          required: true

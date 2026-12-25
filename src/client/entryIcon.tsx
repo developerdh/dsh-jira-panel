@@ -1,8 +1,9 @@
-import { createElement, useLayoutEffect, type ReactElement } from 'react';
+import { useLayoutEffect, type ReactElement } from 'react';
 import type { Context as ClientContext } from '@deepseek-ai/cordis';
 import { layoutOf } from './layout.js';
 import { openJiraPanel } from './panel/mount.js';
 import { JIRA_ENTRY_LABEL, JIRA_ENTRY_ORDER, JIRA_PANEL_ID } from './panelId.js';
+import { IssueBoardIcon } from './ui/panelIcon.js';
 
 export interface PanelIconProps {
   readonly size?: number;
@@ -10,26 +11,7 @@ export interface PanelIconProps {
 }
 
 export function JiraPanelIcon({ size = 18 }: PanelIconProps): ReactElement {
-  return createElement(
-    'svg',
-    {
-      width: size,
-      height: size,
-      viewBox: '0 0 24 24',
-      fill: 'none',
-      className: 'jira_panelEntryIcon',
-      'aria-hidden': true,
-    },
-    createElement('path', {
-      d: 'M12.5 3L21 11.5L12.5 20L9 16.5L14 11.5L9 6.5L12.5 3Z',
-      fill: 'currentColor',
-    }),
-    createElement('path', {
-      d: 'M7 8.5L12 13.5L7 18.5L3.5 15L5 13.5L3.5 12L7 8.5Z',
-      fill: 'currentColor',
-      opacity: 0.72,
-    }),
-  );
+  return <IssueBoardIcon size={size} className="jira_panelEntryIcon" />;
 }
 
 /**

@@ -1,26 +1,14 @@
 import type { Context as ClientContext } from '@deepseek-ai/cordis';
 import { JIRA_PANEL_COMMAND } from '../shortcut.js';
 import type { SidebarRightTabInfoFace } from '../types/dsh-host.js';
+import { IssueBoardIcon } from '../ui/panelIcon.js';
 import { PanelBody } from './panelHost.js';
 
 export const TAB_ID = 'dsh-jira-panel';
 export const TAB_KIND = 'dsh-jira-panel';
 
 function JiraGuideIcon(props: { readonly size?: number; readonly className?: string }) {
-  const size = props.size ?? 22;
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      className={props.className}
-      aria-hidden="true"
-    >
-      <path d="M12.5 3L21 11.5L12.5 20L9 16.5L14 11.5L9 6.5L12.5 3Z" fill="currentColor" />
-      <path d="M7 8.5L12 13.5L7 18.5L3.5 15L5 13.5L3.5 12L7 8.5Z" fill="currentColor" opacity="0.7" />
-    </svg>
-  );
+  return <IssueBoardIcon size={props.size ?? 22} className={props.className} />;
 }
 
 export const GUIDE_ENTRY = {

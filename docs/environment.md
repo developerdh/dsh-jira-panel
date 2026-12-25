@@ -5,21 +5,16 @@
 ## 环境前置
 
 - Node.js 与包管理器：Node >= 22、pnpm >= 10；具体以 `package.json` 的 `engines` 与 `packageManager` 为准。
-- dsh web profile：需支持右侧栏 keyed 槽、全局侧栏入口、设置页分区与插件管理页配置槽位；目标 dsh 版本与槽位/API 签名待实测核验，不写入正式契约。
-- **宿主实测前置任务（编码前执行）**：
-  1. 核对目标 dsh 版本的槽位 key 与注册签名（`sidebar.right.pane.tab`、`sidebarRightTabs.register`、`main`、`sidebar.panellist`、`settings.section`、`plugins.bundle.config`、`plugins.row.config`）以及槽位未就绪时的可用性判断方式；
-  2. 核对宿主工具注册/注销 API、工具 schema 字段（`inputSchema` JSON Schema）、工具结果错误结构，以及 **tool handler 执行上下文是否携带调用方 `sessionId`/`cwd`**（用于多会话下 AI 绑定工具解析当前工作区）；
-  3. 核对 `ctx.credentials` credential-ref 读取方式、`ctx.remote.credentials`（设置页 `api` 注入）、`ctx.sessions.get(id)` 与 `workspaceRegistry.resolveByPath` / `list()` 的签名；
-  4. 核对面板刷新通知能力（宿主推送优先；若宿主不支持推送，确认轻量 `refreshToken` 探测轮询降级方式），用于 AI 写工具成功后立即可见面板刷新；
-  5. 核对桌面 `primary+K` / Web `primary+alt+K` 与已装插件冲突情况。
-  - 实测结果记录到本仓 `docs/reference-facts.md`（该文件仅记录已核实的宿主事实，待实测后生成/更新，未核实前不写入正式契约）；行为契约以 `openspec/` 为准。
-- Jira 验证环境：Jira Data Center v8.21.0 实例及具备相应项目权限的 PAT（Bearer 认证）；无实例时仅做界面与契约级验证。端到端验证状态待实例具备后确认。
-- 宿主机已装插件：与 `dsh-jenkins-panel`、`dsh-jira-tasks` 的插件 ID、槽位 key、样式前缀与快捷键保持隔离（C-11）。
+- dsh web profile：需支持右侧栏 keyed 槽、全局侧栏入口、设置页分区与插件管理页配置槽位（兼容 `^0.2.0-rc.2 || ^0.3.0-rc.1`，已核实的宿主槽位与 API 事实见 `docs/reference-facts.md`）。
+- Jira 验证环境：Jira Data Center v8.21.0 实例及具备相应项目权限的 PAT（Bearer 认证）；无实例时仅做界面与契约级验证。
+- 宿主插件隔离：与其它已装 dsh 插件的插件 ID、槽位 key、样式前缀与快捷键保持隔离（C-11）。
 
 ## 依赖 core 与联调
 
-- 本壳仅依赖 `@jira-bridge/core`（初始版本 `0.1.0`，首期本地依赖接入），不形成对 core 的反向包依赖；实现并注入 core 定义的 `CredentialsProvider`、`ConfigStore`、`Logger` port（C-01）。
-- 按 `@jira-bridge/core` 的具体版本依赖（`package.json` 精确版本）；本地联调通过包管理器 link 指向 core 构建产物，core 变更后重新构建并刷新本仓依赖。
+- 本壳仅依赖 `@jira-bridge/core`（精确版本锁定），不形成对 core 的反向包依赖；实现并注入 core 定义的 `CredentialsProvider`、`ConfigStore`、`Logger` port（C-01）。
+- `package.json` 以精确版本锁定 `@jira-bridge/core`，`pnpm-workspace.yaml` 与 `pnpm-lock.yaml` 均不再包含指向本地 `../jira-bridge` 的 `file:` 覆盖，独立克隆后可直接从 npm registry 安装；`prepare: pnpm build` 保证 `npm install github:developerdh/dsh-jira-panel` 时产出 `lib/`。
+- 上游 `@jira-bridge/core@<version>` 发布前（本地联调）：在 `jira-bridge` 对 `packages/core` 执行 `pnpm pack` 生成 `.tgz`，临时在本仓 `pnpm-workspace.yaml` 的 `overrides` 加入 `"@jira-bridge/core": "file:<tgz 路径>"`，运行 `pnpm install --no-frozen-lockfile --trust-lockfile` 与 `pnpm verify`；联调结束后删除该临时覆盖、恢复 `pnpm-lock.yaml`，不提交本地路径。
+- 上游发布后：删除临时覆盖，`pnpm install --lockfile-only` 刷新锁文件至 registry 精确版本，再运行 `pnpm install --frozen-lockfile && pnpm verify`；外部用户与 CI 无需任何本地路径配置。
 - 跨仓版本以 `package.json` 精确依赖为准；随包核对 `core-contract.md` 与 `07-config-and-constraints.md` 两份规范文件；契约一致性 CI 校验只输出警告（exit 0），依赖方向检查为硬约束（C-15、C-01）。
 - 本壳实现设计见 `docs/design.md`；行为契约见 `openspec/`（未归档变更在 `openspec/changes/`，已归档能力在 `openspec/specs/`）。
 

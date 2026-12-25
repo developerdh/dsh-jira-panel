@@ -9,6 +9,7 @@ import {
   type WorkspaceBinding,
 } from '../api.js';
 import { SettingsCard } from '../settingsCard.js';
+import { IssueBoardIcon } from '../ui/panelIcon.js';
 import { JiraTooltip } from '../ui/primitives.js';
 import { createRequestChannel } from './requestGuard.js';
 import { useSessionId } from './session.js';
@@ -226,21 +227,7 @@ export function PanelBody(props: PanelBodyProps) {
       {/* Item 8: Single-row top bar combining title + connected folder tabs + unified refresh/settings icons */}
       <header className="jira_topBar">
         <div className="jira_brandGroup">
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            className="jira_brandIcon"
-            aria-hidden="true"
-          >
-            <path d="M12.5 3L21 11.5L12.5 20L9 16.5L14 11.5L9 6.5L12.5 3Z" fill="currentColor" />
-            <path
-              d="M7 8.5L12 13.5L7 18.5L3.5 15L5 13.5L3.5 12L7 8.5Z"
-              fill="currentColor"
-              opacity="0.72"
-            />
-          </svg>
+          <IssueBoardIcon size={16} className="jira_brandIcon" />
           <span className="jira_headerTitle">Jira 面板</span>
         </div>
 
