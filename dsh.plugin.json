@@ -1,0 +1,10 @@
+{
+  "id": "dsh-external/dsh-jira-panel",
+  "main": "lib/index.js",
+  "client": {
+    "main": "lib/client.js"
+  },
+  "contributes": {
+    "tools": []
+  }
+}

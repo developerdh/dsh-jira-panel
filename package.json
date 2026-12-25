@@ -1,0 +1,84 @@
+{
+  "name": "dsh-jira-panel",
+  "version": "0.1.0",
+  "description": "DeepSeek Harness (dsh) plugin for Jira: workspace-bound read-only Jira sidebar panel, settings surfaces, AI binding tools, and @jira-bridge/core 14-tool integration.",
+  "license": "MIT",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "dsh.plugin.json",
+    "cordis.patch.yml"
+  ],
+  "packageManager": "pnpm@12.4.1",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "build": "tsup && node scripts/build-client.mjs",
+    "build:client": "node scripts/build-client.mjs",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.client.json",
+    "test": "vitest run",
+    "check:boundary": "node scripts/check-boundary.mjs",
+    "check:contract": "node scripts/check-contract.mjs",
+    "verify": "pnpm typecheck && pnpm build && pnpm check:boundary && pnpm check:contract && pnpm test"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "^3.18.4",
+    "@jira-bridge/core": "0.1.0"
+  },
+  "bundledDependencies": [
+    "@jira-bridge/core"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.4",
+    "@deepseek-ai/dsh-client-ui-slots": "^0.2.0-rc.2 || ^0.3.0-rc.1",
+    "@deepseek-ai/dsh-credentials": "^0.2.0-rc.2 || ^0.3.0-rc.1",
+    "@deepseek-ai/dsh-host-webserver": "^0.2.0-rc.2 || ^0.3.0-rc.1",
+    "@deepseek-ai/dsh-llm": "^0.2.0-rc.2 || ^0.3.0-rc.1",
+    "@deepseek-ai/dsh-session": "^0.2.0-rc.2 || ^0.3.0-rc.1",
+    "@deepseek-ai/dsh-tools": "^0.2.0-rc.2 || ^0.3.0-rc.1",
+    "@deepseek-ai/dsh-util-values": "^0.2.0-rc.2 || ^0.3.0-rc.1",
+    "react": "^18.0.0 || ^19.0.0",
+    "react-dom": "^18.0.0 || ^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "esbuild": "^0.28.2",
+    "tsup": "^8.4.0",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-api-gateway",
+        "@deepseek-ai/dsh-api-remotes"
+      ],
+      "external": [
+        "react",
+        "react-dom",
+        "react/jsx-runtime",
+        "react-dom/client"
+      ]
+    }
+  }
+}

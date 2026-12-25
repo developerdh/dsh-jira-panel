@@ -1,0 +1,160 @@
+# DSH 宿主实测事实基线
+
+本文件记录 `dsh-jira-panel` 编码前对照同型已实测插件 `dsh-jenkins-panel`（目标兼容范围 DSH `^0.2.0-rc.2 || ^0.3.0-rc.1`）核验的宿主 API 签名、槽位约定、刷新机制与构建产物规范。行为契约以 `openspec/` 与随 `@jira-bridge/core` 发布的规范文件为准。
+
+---
+
+## 1. 宿主槽位 key、注册签名与未就绪降级
+
+### 右侧栏两段式注册
+- **Stage 1（页签类型 + 开始页卡片）**：
+  ```ts
+  ctx.sidebarRightTabs.register({
+    id: 'dsh-jira-panel',
+    kind: 'dsh-jira-panel',
+    priority: 'extension',
+    title: () => 'Jira 面板',
+    guide: [
+      {
+        id: 'panel',
+        order: 45, // 官方卡片占 10/20/30，dsh-jenkins-panel 占 40
+        title: () => 'Jira 面板',
+        description: () => '查看当前工作区绑定项目的 Jira Issue',
+        commandId: 'jira.panel',
+        icon: JiraGuideIcon,
+      },
+    ],
+  })
+  ```
+- **Stage 2（页签正文 keyed 槽位）**：
+  ```ts
+  ctx.slots.inject('sidebar.right.pane.tab', () =>
+    ctx.slots.register(
+      { name: 'sidebar.right.pane.tab', key: 'dsh-jira-panel' },
+      PanelBodyBridge,
+    ),
+  )
+  ```
+  - **关键事实**：槽位框架不向正文组件传入 `ctx`，必须在 `apply` 闭包内定义 `PanelBodyBridge` 捕获 `ctx`。
+  - **可见性**：框架通过槽位 hook 合成 prop `useTabInfo?: () => SidebarRightTabInfoFace | undefined`；读取 `props.useTabInfo?.()?.tab?.visible !== false`（停靠为列展开且激活，浮出恒 `true`，缺省兜底 `true`）。
+- **右侧栏开关**：`ctx.sidebarRight.openTab(kind)`、`ctx.sidebarRight.isExpanded()`、`ctx.sidebarRight.toggleExpanded()`。
+
+### 全局左侧栏入口
+- DSH 0.3 全局左侧栏面板列表采用 **`main`（keyed，key = `'dsh-jira-panel'`，挂载 `PanelLauncher`）+ `sidebar.panellist`（`id = 'dsh-jira-panel'`、`order = 55`）** 双槽位联动注册：
+  - 仅在 `main` 与 `sidebar.panellist` 两槽均就绪时才注册侧栏入口；任一槽不可用时记录 `warn` 并跳过，不影响右侧栏入口。
+  - 点击侧栏入口后，`PanelLauncher` 立即调用 `layout.selectPanel(null)` 切回会话并打开右侧栏 `dsh-jira-panel` 页签。
+
+### 三入口同源配置页
+- **设置页分区（`settings.section`）**：
+  ```ts
+  ctx.slots.inject('settings.section', () =>
+    ctx.slots.register(
+      {
+        name: 'settings.section',
+        id: 'dsh-jira-panel',
+        order: 210, // dsh-jenkins-panel 占 200
+        label: () => 'Jira 连接',
+        inject: () => ({ api }), // api = ctx.remote?.credentials ?? null
+      },
+      SettingsCard,
+    ),
+  )
+  ```
+- **插件管理页（`plugins.bundle.config` 与 `plugins.row.config`）**：
+  - `plugins.bundle.config`：key 为包名 `'dsh-jira-panel'`，仅收到 `view: 'page'`。
+  - `plugins.row.config`：key 为 `'<包名>#<rowId>'`（与 `cordis.patch.yml` 的 `insert[].id` 严格同源），收到 `view: 'summary' | 'page'` 与可选 `form?: ConfigPageFormLike`。
+  - **双通路降级事实**：desktop memory 模式下 `form.state.status` 可能为 `'unavailable'`；仅当 `form.state.status === 'ready'` 时可走原生表单写入，其余状态自动降级走 `/jira/api/settings.get` 与 `/jira/api/settings.update` 路由。
+
+### 槽位不可用处理与生命周期清理
+- 读取可选服务（`sidebarRightTabs`、`sidebarRight`、`shortcuts`、`uiConversation`）使用 `try/catch` 容错；槽位注册包裹 `try/catch` 与 `ctx.slots.inject`，不可用时记录 `console.warn` 并返回 no-op disposer，不等待、不重试、不阻塞其它入口。
+- 所有注册 disposer 必须挂入 `ctx.effect(...)`，确保插件停用/重载时逆序注销。
+
+---
+
+## 2. 宿主工具注册/注销 API 与执行上下文
+
+- **工具定义**：使用 `@deepseek-ai/dsh-tools` 的 `defineTool({ name, description, parameters, output: { schema: { type: 'json', description }, render: (_args, value) => [{ type: 'text', text }] }, execute(args, exec) })`。
+- **注册与注销生命周期（关键事实）**：`ctx.tools.register(tool)` 返回 disposer，**同层重复注册直接报错且不随 fiber 自动清理**；必须把 14 个 core 工具 + 3 个 `jira_panel_*` 绑定工具的全部 disposer 收进 `ctx.effect(...)`，停用或重载时逆序注销（C-04）。
+- **调用方会话上下文（关键事实）**：`execute(args, exec: ToolRunContext)` 的第二参携带 **`exec.agent?.id`**，即调用方 dsh `sessionId`；AI 绑定工具据此执行两级工作区解析。
+- **lossless-JSON 返回值约束（关键事实）**：`dsh-tools` 对 `execute` 返回值执行 `snapshotJsonValue` 校验，任何 `undefined`（对象属性值为 `undefined` 或 `void` 工具返回 `undefined`）都会抛 `value is not lossless JSON`。所有工具返回值须经统一 `asJson` 收口（对象剔除 `undefined` 键，根 `undefined` 归一为 `null` 或非空 JSON 对象）。
+
+---
+
+## 3. 凭据、会话、工作区、配置与路由 API 签名
+
+- **Host `inject` 服务键**：`['tools', 'credentials', 'webServer', 'sessions', 'workspaceRegistry', 'agents']`。
+  - HTTP 路由服务键实测为 **`webServer`**（非 `http`）。
+  - `configEditor` 不进 `inject`，采用宽松读取；缺席时降级至 `$DSH_HOME/dsh-jira-panel/settings.json`（原子 `.tmp` + `rename`）。
+- **Host HTTP 路由**：
+  ```ts
+  ctx.effect(
+    () =>
+      ctx.webServer.register({
+        kind: 'prefix',
+        path: '/jira/api',
+        handler: (req, res) => handleRequest(req, res),
+      }),
+    'dsh-jira-panel: /jira/api routes',
+  )
+  ```
+  - 同样必须经 `ctx.effect` 托管 disposer，否则重载会抛 `duplicate prefix route "/jira/api"`。
+- **Host 凭据**：`credentialRef(ref)`（`@deepseek-ai/dsh-credentials`）；ref 名按 `JIRA_TOKEN_<NAME>` 派生（连接名大写、`-` → `_`）；读明文用 `await ctx.credentials.resolve(credentialRef(ref))`（取 `.value`），判状态用 `await ctx.credentials.describe(credentialRef(ref))`（返回 `{ configured, source?, writable }`）。
+- **Client 凭据**：`ctx.remote.credentials.{ describe(refs), set(ref, value), unset(ref) }`，返回 `RemoteResult<T>`（`{ ok, value?, error? }`）。
+- **Client 当前会话源**：DSH 0.2 起 `ctx.sessions.list.current` 已删除；官方唯一当前会话出口为 **`ctx.sidebarRight.mounted`**（`ObservableSnapshot<string | undefined>`，React 通过 `useSyncExternalStore` 订阅），并配合根级 `trackCurrentSession` 记忆最近有效会话 id，在 `main` 启动器短暂激活时兜底回退。
+- **Host 工作区两级解析**：
+  1. 路径归属：`const session = ctx.sessions.get(sessionId); const cwd = session?.cwd ?? session?.header?.cwd` → `await ctx.workspaceRegistry.resolveByPath(cwd)` → `{ id }`；
+  2. 会话索引兜底：遍历 `ctx.workspaceRegistry.list()` 查找 `ws.sessionIds?.includes(sessionId)`（基于持久会话头投影，不依赖会话已在内存加载）；
+  3. 工作区显示名：`ctx.workspaceRegistry.get(workspaceId)?.title`。
+
+---
+
+## 4. 面板刷新通知通道与降级方案
+
+- **主通道（宿主原生实时事件监听）**：
+  - 使用 `ctx.uiConversation.events.register({ kind: 'dsh-jira-panel-write-watch', match, start, update })`。
+  - 监听 `event.type === 'tool/call'`（取 `data.callId` 与 `data.name`）和 `event.type === 'tool/result'`（仅消费 `surfaceOp === 'append'`，取 `data.message.toolCallId` 与 `data.message.isError === true`）。
+  - 挂载后通过 `queueMicrotask` 武装（历史回放只记账不触发），命中 `jira_add_comment`、`jira_transition_issue`、`jira_assign_issue`、`jira_panel_bind`、`jira_panel_unbind` 成功结果时立即刷新面板（详情态同步重拉详情与评论并标脏列表）。
+- **降级通道**：host 侧同时维护单调递增 `refreshToken`（写工具或绑定工具成功后递增）；若 `ctx.uiConversation?.events` 不可用，client 降级为轻量 `refreshToken` 探测轮询。
+
+---
+
+## 5. 快捷键
+
+- 通过可选服务嵌套注入 `ctx.inject(['shortcuts'], (scope) => ...)` 注册命令 `id: 'jira.panel'`。
+- 默认键位：`desktop:macos` / `desktop:windows` / `desktop:linux` 绑定 `{ code: 'KeyK', modifiers: ['primary'] }`，`web:windows` 绑定 `{ code: 'KeyK', modifiers: ['primary', 'alt'] }`（语义键 `K`，用户已确认不冲突）。
+- 激活路径：`sidebarRight.commandTarget(context.target)` → `sidebarRight.openTabFromTarget('dsh-jira-panel', target)`；服务缺失或注册失败记 `warn` 降级，不阻塞面板与开始页卡片。
+
+---
+
+## 6. 插件清单、构建产物与样式交付约定
+
+- **插件清单（`dsh.plugin.json`）**：
+  ```json
+  {
+    "id": "dsh-external/dsh-jira-panel",
+    "main": "lib/index.js",
+    "client": { "main": "lib/client.js" },
+    "contributes": { "tools": [] }
+  }
+  ```
+- **Profile 挂载补丁（`cordis.patch.yml`）**：
+  ```yaml
+  - insert:
+      - id: '@dsh-external/dsh-jira-panel'
+        name: 'dsh-jira-panel'
+        config: {}
+  ```
+- **包元数据（`package.json` & `.npmrc`）**：
+  - `"type": "module"`、`"main": "lib/index.js"`、`"exports": { ".": "./lib/index.js", "./client": "./lib/client.js", "./package.json": "./package.json" }`；
+  - `peerDependencies` 兼容 DSH `^0.2.0-rc.2 || ^0.3.0-rc.1` 与 React `^18.0.0 || ^19.0.0`；
+  - `dependencies` 精确依赖 `@jira-bridge/core` `0.1.0`（首期本地包接入）与 `@deepseek-ai/schemastery`；
+  - `dsh.bundle.patch: "./cordis.patch.yml"`，`dsh.client: { platform: "web", inject: [...], external: ["react", "react-dom", "react/jsx-runtime", "react-dom/client"] }`；
+  - `.npmrc` 配置 `auto-install-peers=true`；Client 侧宿主类型按公开 `.d.ts` 最小面本地镜像（避免拉起完整宿主依赖图）。
+- **Host 构建**：`tsup` 编译 `src/index.ts` → `lib/index.js`（Node ESM，保持 Cordis/Schemastery/React external）。
+- **Client 构建（关键事实）**：
+  - 宿主 `client-modules` 拒绝直出 ESM，要求产出包裹为 `window.__ModuleLoader__.load({ id: 'dsh-jira-panel', factory: (require) => { var module = { exports: {} }; var exports = module.exports; ... return module.exports; } })`。
+  - 由 `scripts/build-client.mjs` 使用 `esbuild` 打包 `src/client/index.tsx`（`format: 'cjs'`、`platform: 'browser'`、`jsx: 'automatic'`，`external: ['react', 'react-dom', 'react/jsx-runtime', 'react-dom/client']`）。
+  - 宿主对外部插件无旁置 `.css` 加载通道：构建期用 esbuild plugin 将单文件 CSS 改写为自执行 JS 模块，幂等注入 `<style data-plugin="dsh-jira-panel" data-plugin-css="dsh-jira-panel/...">` 并通过 `textContent` 更新。
+- **主题 Token 与命名隔离**：
+  - 浅色主题定义在 `:root`，深色主题覆盖在 `body[data-ds-dark-theme]`；强调色采用 DSH 品牌蓝（浅 `#4176e6` / 深 `#679efe`）；
+  - 类名统一 `jira_` 前缀，属性统一 `data-dsh-jira-panel-*`（C-11）。

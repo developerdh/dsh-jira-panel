@@ -1,0 +1,347 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { checkShellBoundary } from '../scripts/check-boundary.mjs';
+import { checkCoreContractSync } from '../scripts/check-contract.mjs';
+import { createRequestChannel } from '../src/client/panel/requestGuard.js';
+import { stepWriteWatch } from '../src/client/panel/writeListener.js';
+import { pageModeOf } from '../src/client/pluginPageConfig.js';
+import { registerPanel } from '../src/client/panel/mount.js';
+import { registerPanelEntry } from '../src/client/entryIcon.js';
+import {
+  lastRememberedSessionId,
+  resetRememberedSessionId,
+  trackCurrentSession,
+} from '../src/client/panel/session.js';
+import { registerPanelShortcut, SHORTCUT_DEFAULTS } from '../src/client/shortcut.js';
+import {
+  formatDateTime,
+  issueTypeBadgeClass,
+  priorityBadgeClass,
+  resolveBindingHeader,
+  statusBadgeClass,
+} from '../src/client/formatters.js';
+import {
+  composeFilteredScope,
+  DEFAULT_ISSUE_FILTER,
+  escapeJqlValue,
+  hasActiveFilter,
+  splitTrailingOrderBy,
+  STATUS_FILTER_OPEN,
+} from '../src/client/filterJql.js';
+
+describe('client race protection, write watcher, slots & boundary checks (Tasks 2.1 ~ 2.3, 5.5)', () => {
+  it('aborts prior in-flight request and drops stale requestSeq responses', () => {
+    const ch = createRequestChannel();
+    const r1 = ch.begin();
+    expect(r1.signal.aborted).toBe(false);
+    expect(ch.isCurrent(r1.seq)).toBe(true);
+
+    const r2 = ch.begin();
+    expect(r1.signal.aborted).toBe(true);
+    expect(ch.isCurrent(r1.seq)).toBe(false);
+    expect(ch.isCurrent(r2.seq)).toBe(true);
+
+    ch.abort();
+    expect(r2.signal.aborted).toBe(true);
+    expect(ch.isCurrent(r2.seq)).toBe(false);
+  });
+
+  it('fires write watcher only on armed, successful, append-mode Jira write/bind tools', () => {
+    const seen = new Set<string>();
+
+    // Historical (unarmed) -> does not fire
+    const s0 = stepWriteWatch(
+      null,
+      { type: 'tool/call', data: { callId: 'c1', name: 'jira_add_comment' } },
+      seen,
+      false,
+    );
+    const s1 = stepWriteWatch(
+      s0.next,
+      {
+        type: 'tool/result',
+        surfaceOp: 'append',
+        data: { message: { toolCallId: 'c1', isError: false } },
+      },
+      seen,
+      false,
+    );
+    expect(s1.fire).toBe(false);
+
+    // Armed + failed -> does not fire
+    const s2 = stepWriteWatch(
+      null,
+      { type: 'tool/call', data: { callId: 'c2', name: 'jira_transition_issue' } },
+      seen,
+      true,
+    );
+    const s3 = stepWriteWatch(
+      s2.next,
+      {
+        type: 'tool/result',
+        surfaceOp: 'append',
+        data: { message: { toolCallId: 'c2', isError: true } },
+      },
+      seen,
+      true,
+    );
+    expect(s3.fire).toBe(false);
+
+    // Armed + read tool -> does not fire
+    const s4 = stepWriteWatch(
+      null,
+      { type: 'tool/call', data: { callId: 'c3', name: 'jira_get_issue' } },
+      seen,
+      true,
+    );
+    const s5 = stepWriteWatch(
+      s4.next,
+      {
+        type: 'tool/result',
+        surfaceOp: 'append',
+        data: { message: { toolCallId: 'c3', isError: false } },
+      },
+      seen,
+      true,
+    );
+    expect(s5.fire).toBe(false);
+
+    // Armed + successful write tool -> fires once
+    const s6 = stepWriteWatch(
+      null,
+      { type: 'tool/call', data: { callId: 'c4', name: 'jira_assign_issue' } },
+      seen,
+      true,
+    );
+    const s7 = stepWriteWatch(
+      s6.next,
+      {
+        type: 'tool/result',
+        surfaceOp: 'append',
+        data: { message: { toolCallId: 'c4', isError: false } },
+      },
+      seen,
+      true,
+    );
+    expect(s7.fire).toBe(true);
+    expect(s7.toolName).toBe('jira_assign_issue');
+  });
+
+  it('skips unavailable slots with warn and degrades gracefully without throwing', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const disposePanel = registerPanel({} as never);
+      expect(typeof disposePanel).toBe('function');
+      disposePanel();
+
+      const disposeShortcut = registerPanelShortcut({} as never, 'dsh-jira-panel');
+      expect(typeof disposeShortcut).toBe('function');
+      disposeShortcut();
+
+      expect(warnSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      warnSpy.mockRestore();
+    }
+
+    expect(SHORTCUT_DEFAULTS['desktop:windows']).toEqual({ code: 'KeyK', modifiers: ['primary'] });
+    expect(SHORTCUT_DEFAULTS['web:windows']).toEqual({
+      code: 'KeyK',
+      modifiers: ['primary', 'alt'],
+    });
+    expect(pageModeOf({ view: 'summary' })).toBe('summary');
+    expect(pageModeOf({ view: 'page', form: { state: { status: 'ready' } } })).toBe('native');
+    expect(pageModeOf({ view: 'page', form: { state: { status: 'unavailable' } } })).toBe(
+      'fallback',
+    );
+  });
+
+  it('registers main + sidebar.panellist only when both slots are ready and tracks fallback session id', () => {
+    const registered: Array<Record<string, unknown>> = [];
+    const injectCallbacks = new Map<string, () => () => void>();
+    const fakeCtx = {
+      slots: {
+        inject: (name: string, cb: () => () => void) => {
+          injectCallbacks.set(name, cb);
+          return () => {};
+        },
+        register: (opts: Record<string, unknown>) => {
+          registered.push(opts);
+          return () => {};
+        },
+      },
+    };
+
+    const dispose = registerPanelEntry(fakeCtx as never);
+    expect(registered).toHaveLength(0);
+
+    // Only main ready -> sidebar.panellist not registered yet
+    const disposeMainCb = injectCallbacks.get('main')!();
+    expect(registered).toHaveLength(1);
+    expect(registered[0].name).toBe('main');
+
+    // Both main and sidebar.panellist ready -> registers sidebar.panellist
+    const disposeSideCb = injectCallbacks.get('sidebar.panellist')!();
+    expect(registered).toHaveLength(2);
+    expect(registered[1]).toMatchObject({ name: 'sidebar.panellist', id: 'dsh-jira-panel', order: 55 });
+
+    disposeSideCb();
+    disposeMainCb();
+    dispose();
+
+    // Session tracker remembers last valid session when mounted temporarily clears
+    resetRememberedSessionId();
+    let current: string | undefined = 'sess-live';
+    let listener: (() => void) | undefined;
+    const stopTrack = trackCurrentSession({
+      sidebarRight: {
+        mounted: {
+          getSnapshot: () => current,
+          subscribe: (fn: () => void) => {
+            listener = fn;
+            return () => {};
+          },
+        },
+      },
+    } as never);
+    expect(lastRememberedSessionId()).toBe('sess-live');
+    current = undefined;
+    listener?.();
+    expect(lastRememberedSessionId()).toBe('sess-live');
+    stopTrack();
+  });
+
+  it('formats dates, badges, and 5B binding headers cleanly', () => {
+    // Pure date preserved; ISO with +0800 formatted as yyyy-MM-dd HH:mm:ss; empty -> em dash
+    expect(formatDateTime('2026-12-24')).toBe('2026-12-24');
+    expect(formatDateTime('2026-12-24T18:39:03.547+0800')).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+    expect(formatDateTime('')).toBe('—');
+    expect(formatDateTime(undefined)).toBe('—');
+    expect(formatDateTime('not-a-date')).toBe('not-a-date');
+
+    // Semantic badges
+    expect(statusBadgeClass('DONE')).toContain('jira_badgeStatusDone');
+    expect(statusBadgeClass('IN_PROGRESS')).toContain('jira_badgeStatusProgress');
+    expect(statusBadgeClass('TODO')).toContain('jira_badgeStatusTodo');
+    expect(issueTypeBadgeClass('故障')).toContain('jira_badgeTypeBug');
+    expect(issueTypeBadgeClass('测试任务')).toContain('jira_badgeTypeTest');
+    expect(issueTypeBadgeClass('需求')).toContain('jira_badgeTypeStory');
+    expect(priorityBadgeClass('高')).toContain('jira_badgePrioHigh');
+    expect(priorityBadgeClass('中')).toContain('jira_badgePrioMed');
+    expect(priorityBadgeClass('低')).toContain('jira_badgePrioLow');
+
+    // 5B binding header resolution
+    const projects = [
+      { id: '1', key: 'EAP', name: '企业应用平台' },
+      { id: '2', key: 'OPS', name: '运维中心' },
+    ];
+    expect(resolveBindingHeader({ projectKey: 'EAP' }, projects)).toEqual({
+      primaryTitle: '企业应用平台',
+      projectKeyBadge: 'EAP',
+      isJql: false,
+    });
+    expect(
+      resolveBindingHeader({ jql: 'project = "EAP" AND assignee = currentUser()', label: '我的任务' }, projects),
+    ).toEqual({
+      primaryTitle: '我的任务',
+      projectKeyBadge: 'EAP',
+      isJql: true,
+      jqlTooltip: 'project = "EAP" AND assignee = currentUser()',
+    });
+    expect(
+      resolveBindingHeader({ jql: 'project = EAP ORDER BY updated DESC' }, projects),
+    ).toEqual({
+      primaryTitle: '企业应用平台',
+      projectKeyBadge: 'EAP',
+      isJql: true,
+      jqlTooltip: 'project = EAP ORDER BY updated DESC',
+    });
+    expect(
+      resolveBindingHeader({ jql: 'project in (EAP, OPS) ORDER BY updated DESC' }, projects),
+    ).toEqual({
+      primaryTitle: '自定义查询',
+      isJql: true,
+      jqlTooltip: 'project in (EAP, OPS) ORDER BY updated DESC',
+    });
+  });
+
+  it('composes server-side multi-select filter JQL safely while preserving trailing ORDER BY', () => {
+    expect(hasActiveFilter(DEFAULT_ISSUE_FILTER)).toBe(false);
+    expect(escapeJqlValue('foo "bar"\\baz\n')).toBe('foo \\"bar\\"\\\\baz');
+
+    // Default ordering is ORDER BY key DESC for projectKey & JQL without explicit ORDER BY
+    const projBinding = { projectKey: 'EAP' };
+    expect(composeFilteredScope(projBinding, DEFAULT_ISSUE_FILTER)).toEqual({
+      jql: 'project = "EAP" ORDER BY key DESC',
+    });
+    expect(
+      composeFilteredScope({ jql: 'project = "EAP" AND status != Done' }, DEFAULT_ISSUE_FILTER),
+    ).toEqual({
+      jql: 'project = "EAP" AND status != Done ORDER BY key DESC',
+    });
+
+    // Project binding + key search + open status + numeric issueType ID + single assignee
+    expect(
+      composeFilteredScope(projBinding, {
+        keyword: 'eap-1485',
+        statuses: [STATUS_FILTER_OPEN],
+        issueTypes: ['10004'],
+        assignees: ['me'],
+      }),
+    ).toEqual({
+      jql: 'project = "EAP" AND (key = "EAP-1485" OR text ~ "eap-1485") AND statusCategory != Done AND issuetype = 10004 AND assignee = currentUser() ORDER BY key DESC',
+    });
+
+    // Multi-select numeric status IDs (including comma-grouped duplicate names), issueTypes, and assignees
+    expect(
+      splitTrailingOrderBy('summary ~ "order by date" AND project = "EAP" ORDER BY priority DESC'),
+    ).toEqual({
+      condition: 'summary ~ "order by date" AND project = "EAP"',
+      orderBy: 'ORDER BY priority DESC',
+    });
+
+    expect(
+      composeFilteredScope(
+        { jql: 'project = "EAP" OR project = "OPS" ORDER BY created ASC' },
+        {
+          keyword: '金仓',
+          statuses: ['10000,10005', '3'],
+          issueTypes: ['10001', '自定义类型'],
+          assignees: ['me', 'unassigned'],
+        },
+      ),
+    ).toEqual({
+      jql: '(project = "EAP" OR project = "OPS") AND text ~ "金仓" AND status in (10000, 10005, 3) AND issuetype in (10001, "自定义类型") AND (assignee = currentUser() OR assignee is EMPTY) ORDER BY created ASC',
+    });
+  });
+
+  it('uses custom dropdowns/tooltips instead of native select/datalist/title and labels update config cleanly', () => {
+    const stripComments = (src: string) =>
+      src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    const root = resolve(process.cwd(), 'src/client');
+    const issuesSrc = stripComments(readFileSync(resolve(root, 'panel/issuesTab.tsx'), 'utf8'));
+    const formSrc = stripComments(readFileSync(resolve(root, 'panel/inlineBindingForm.tsx'), 'utf8'));
+    const detailSrc = stripComments(readFileSync(resolve(root, 'panel/issueDetailView.tsx'), 'utf8'));
+    const hostSrc = stripComments(readFileSync(resolve(root, 'panel/panelHost.tsx'), 'utf8'));
+    const settingsSrc = stripComments(readFileSync(resolve(root, 'settingsCard.tsx'), 'utf8'));
+
+    const nativeTitleAttrRe = /<(?:button|a|span|div|input|label)\b[^>]*\btitle=/;
+    expect(issuesSrc).not.toMatch(/<select\b/);
+    expect(formSrc).not.toMatch(/<datalist\b/);
+    expect(issuesSrc).not.toMatch(nativeTitleAttrRe);
+    expect(detailSrc).not.toMatch(nativeTitleAttrRe);
+    expect(hostSrc).not.toMatch(nativeTitleAttrRe);
+    expect(settingsSrc).toContain('更新配置');
+    expect(settingsSrc).not.toContain('面板展示');
+  });
+
+  it('passes shell boundary check (C-01, C-11) and contract sync check (C-15)', async () => {
+    const boundary = checkShellBoundary();
+    expect(boundary.ok).toBe(true);
+    expect(boundary.errors).toEqual([]);
+
+    const contract = await checkCoreContractSync();
+    expect(contract.warnings).toEqual([]);
+    expect(contract.installedVersion).toBe('0.1.0');
+  });
+});

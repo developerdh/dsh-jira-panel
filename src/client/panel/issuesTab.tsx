@@ -1,0 +1,966 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type UIEvent } from 'react';
+import {
+  fetchComments,
+  fetchIssue,
+  formatClientError,
+  listIssueTypes,
+  listProjects,
+  listStatuses,
+  searchIssues,
+  type CommentDto,
+  type IssueDto,
+  type IssueTypeDto,
+  type PageDto,
+  type ProjectDto,
+  type StatusDto,
+} from '../api.js';
+import {
+  composeFilteredScope,
+  DEFAULT_ISSUE_FILTER,
+  hasActiveFilter,
+  STATUS_FILTER_OPEN,
+  type AssigneeFilterOption,
+  type IssueListFilter,
+} from '../filterJql.js';
+import {
+  formatDateTime,
+  issueTypeBadgeClass,
+  priorityBadgeClass,
+  resolveBindingHeader,
+  statusBadgeClass,
+} from '../formatters.js';
+import {
+  CopyIconButton,
+  JiraModalDialog,
+  JiraMultiSelect,
+  JiraPanelLoadingOverlay,
+  JiraSelect,
+  JiraTooltip,
+  type JiraSelectOption,
+} from '../ui/primitives.js';
+import { InlineBindingForm } from './inlineBindingForm.js';
+import { buildIssueBrowseUrl, IssueDetailView } from './issueDetailView.js';
+import { createRequestChannel } from './requestGuard.js';
+import type { PanelQueryContext } from './tabs.js';
+
+export const PAGE_SIZE_OPTIONS = [10, 20, 30, 50, 100] as const;
+export const DEFAULT_PAGE_SIZE = 30;
+
+const ASSIGNEE_OPTIONS: readonly JiraSelectOption[] = [
+  { value: 'me', label: '指派给我' },
+  { value: 'reported', label: '我报告的' },
+  { value: 'unassigned', label: '未指派' },
+];
+
+const EXCLUSIVE_STATUS_VALUES: readonly string[] = [STATUS_FILTER_OPEN];
+
+const PAGE_SIZE_SELECT_OPTIONS: readonly JiraSelectOption[] = PAGE_SIZE_OPTIONS.map((size) => ({
+  value: String(size),
+  label: `${size} 条/页`,
+}));
+
+function countActiveFilters(filter: IssueListFilter): number {
+  return (
+    (filter.keyword.trim() ? 1 : 0) +
+    filter.statuses.length +
+    filter.issueTypes.length +
+    filter.assignees.length
+  );
+}
+
+export function IssuesTab(props: { queryCtx: PanelQueryContext }) {
+  const { queryCtx } = props;
+  const {
+    workspaceId,
+    workspaceName,
+    sessionId,
+    binding,
+    connectionName,
+    connectionBaseUrl,
+    visible,
+    refreshIntervalMs,
+    refreshSignal,
+    onBindingChanged,
+  } = queryCtx;
+
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [projects, setProjects] = useState<ProjectDto[]>([]);
+  const [statuses, setStatuses] = useState<StatusDto[]>([]);
+  const [issueTypes, setIssueTypes] = useState<IssueTypeDto[]>([]);
+  const [keywordInput, setKeywordInput] = useState('');
+  const [filter, setFilter] = useState<IssueListFilter>(DEFAULT_ISSUE_FILTER);
+  const [filterCollapsed, setFilterCollapsed] = useState(false);
+
+  const [listData, setListData] = useState<PageDto<IssueDto> | null>(null);
+  const [listLoading, setListLoading] = useState(false);
+  const [listError, setListError] = useState<string | null>(null);
+  const [listDirty, setListDirty] = useState(false);
+
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [detailIssue, setDetailIssue] = useState<IssueDto | null>(null);
+  const [detailComments, setDetailComments] = useState<CommentDto[]>([]);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+
+  const [editingBinding, setEditingBinding] = useState(false);
+
+  const listChannelRef = useRef(createRequestChannel());
+  const detailChannelRef = useRef(createRequestChannel());
+  const lastRefreshSignalRef = useRef(refreshSignal);
+
+  // Scroll-aware filter collapse refs (anti-jitter cooldown + focus guard)
+  const lastScrollTopRef = useRef(0);
+  const scrollAccumRef = useRef(0);
+  const ignoreScrollUntilRef = useRef(0);
+  const searchFocusedRef = useRef(false);
+
+  const bindingKey = useMemo(() => (binding ? JSON.stringify(binding) : ''), [binding]);
+
+  // Fetch project catalog once per connection so header displays Project Name + Key
+  useEffect(() => {
+    if (!binding) return;
+    let active = true;
+    const ctrl = new AbortController();
+    listProjects(connectionName, ctrl.signal)
+      .then((list) => {
+        if (active) setProjects(list);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      ctrl.abort();
+    };
+  }, [connectionName, Boolean(binding)]);
+
+  // Fetch filter dropdown metadata (statuses + issue types) for current binding
+  useEffect(() => {
+    if (!binding) {
+      setStatuses([]);
+      setIssueTypes([]);
+      return;
+    }
+    let active = true;
+    const ctrl = new AbortController();
+    const projKey = binding.projectKey;
+    Promise.all([
+      listStatuses(projKey, connectionName, ctrl.signal).catch(() => [] as StatusDto[]),
+      listIssueTypes(connectionName, ctrl.signal).catch(() => [] as IssueTypeDto[]),
+    ]).then(([stList, typeList]) => {
+      if (!active) return;
+      setStatuses(stList);
+      setIssueTypes(typeList);
+    });
+    return () => {
+      active = false;
+      ctrl.abort();
+    };
+  }, [connectionName, bindingKey, Boolean(binding)]);
+
+  // Debounce keyword input into filter.keyword
+  useEffect(() => {
+    const trimmed = keywordInput.trim();
+    if (trimmed === filter.keyword) return;
+    const timer = setTimeout(() => {
+      setPage(1);
+      setFilter((prev) => (prev.keyword === trimmed ? prev : { ...prev, keyword: trimmed }));
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [keywordInput, filter.keyword]);
+
+  // Reset pagination, filters, detail view, and editing state ONLY on workspace/session/binding change
+  useEffect(() => {
+    listChannelRef.current.abort();
+    detailChannelRef.current.abort();
+    setPage(1);
+    setKeywordInput('');
+    setFilter(DEFAULT_ISSUE_FILTER);
+    setFilterCollapsed(false);
+    lastScrollTopRef.current = 0;
+    scrollAccumRef.current = 0;
+    setSelectedKey(null);
+    setDetailIssue(null);
+    setDetailComments([]);
+    setDetailError(null);
+    setListDirty(false);
+    setEditingBinding(false);
+    if (!binding) {
+      setListData(null);
+      setListError(null);
+    }
+  }, [workspaceId, sessionId, bindingKey, binding]);
+
+  const filterKey = useMemo(() => JSON.stringify(filter), [filter]);
+  const filterActive = useMemo(() => hasActiveFilter(filter), [filter]);
+  const activeFilterCount = useMemo(() => countActiveFilters(filter), [filter]);
+
+  // Group statuses by display name while collecting all matching IDs (avoids Jira DC i18n name 400s)
+  const statusOptions = useMemo<JiraSelectOption[]>(() => {
+    const byName = new Map<string, string[]>();
+    for (const st of statuses) {
+      if (!st.name) continue;
+      const list = byName.get(st.name) ?? [];
+      const val = st.id?.trim() || st.name;
+      if (!list.includes(val)) list.push(val);
+      byName.set(st.name, list);
+    }
+    return [
+      { value: STATUS_FILTER_OPEN, label: '未完成' },
+      ...Array.from(byName.entries()).map(([name, ids]) => ({
+        value: ids.join(','),
+        label: name,
+      })),
+    ];
+  }, [statuses]);
+
+  const issueTypeOptions = useMemo<JiraSelectOption[]>(() => {
+    const byName = new Map<string, string[]>();
+    for (const it of issueTypes) {
+      if (!it.name) continue;
+      const list = byName.get(it.name) ?? [];
+      const val = it.id?.trim() || it.name;
+      if (!list.includes(val)) list.push(val);
+      byName.set(it.name, list);
+    }
+    return Array.from(byName.entries()).map(([name, ids]) => ({
+      value: ids.join(','),
+      label: name,
+    }));
+  }, [issueTypes]);
+
+  const loadList = useCallback(
+    async (
+      targetPage: number,
+      targetPageSize: number,
+      targetFilter: IssueListFilter,
+      opts?: { silent?: boolean },
+    ) => {
+      // C-05: Unbound workspace MUST NOT query Jira
+      if (!workspaceId || !binding) {
+        setListData(null);
+        setListLoading(false);
+        setListError(null);
+        return;
+      }
+
+      const silent = opts?.silent === true;
+      const { seq, signal } = listChannelRef.current.begin();
+      if (!silent) {
+        setListLoading(true);
+        setListError(null);
+      }
+      try {
+        const effectiveScope = composeFilteredScope(binding, targetFilter);
+        const res = await searchIssues(
+          {
+            scope: effectiveScope,
+            startAt: (targetPage - 1) * targetPageSize,
+            maxResults: targetPageSize,
+            ...(connectionName ? { connection: connectionName } : {}),
+          },
+          signal,
+        );
+        if (!listChannelRef.current.isCurrent(seq)) return;
+        setListData(res);
+        setListDirty(false);
+        if (silent) setListError(null);
+      } catch (err) {
+        if (!listChannelRef.current.isCurrent(seq)) return;
+        if (err instanceof Error && err.name === 'AbortError') return;
+        if (!silent) {
+          setListError(formatClientError(err));
+        }
+      } finally {
+        if (!silent && listChannelRef.current.isCurrent(seq)) {
+          setListLoading(false);
+        }
+      }
+    },
+    [workspaceId, binding, connectionName],
+  );
+
+  const loadDetail = useCallback(
+    async (issueKey: string, opts?: { silent?: boolean }) => {
+      const silent = opts?.silent === true;
+      const { seq, signal } = detailChannelRef.current.begin();
+      if (!silent) {
+        setDetailLoading(true);
+        setDetailError(null);
+      }
+      try {
+        const [issue, comments] = await Promise.all([
+          fetchIssue(issueKey, connectionName, signal),
+          fetchComments(issueKey, connectionName, signal),
+        ]);
+        if (!detailChannelRef.current.isCurrent(seq)) return;
+        setDetailIssue(issue);
+        setDetailComments(comments);
+        if (silent) setDetailError(null);
+      } catch (err) {
+        if (!detailChannelRef.current.isCurrent(seq)) return;
+        if (err instanceof Error && err.name === 'AbortError') return;
+        if (!silent) {
+          setDetailError(formatClientError(err));
+        }
+      } finally {
+        if (!silent && detailChannelRef.current.isCurrent(seq)) {
+          setDetailLoading(false);
+        }
+      }
+    },
+    [connectionName],
+  );
+
+  useEffect(() => {
+    if (!workspaceId || !binding) return;
+    void loadList(page, pageSize, filter);
+  }, [workspaceId, binding, bindingKey, page, pageSize, filterKey, loadList]);
+
+  // Periodic auto-polling ONLY when visible AND in list view (strictly silent, no loading indicator)
+  useEffect(() => {
+    if (!visible || !workspaceId || !binding || selectedKey !== null) return;
+    const timer = setInterval(() => {
+      void loadList(page, pageSize, filter, { silent: true });
+    }, refreshIntervalMs);
+    return () => clearInterval(timer);
+  }, [
+    visible,
+    workspaceId,
+    binding,
+    selectedKey,
+    refreshIntervalMs,
+    page,
+    pageSize,
+    filterKey,
+    loadList,
+  ]);
+
+  // Automatic refresh on AI write/bind success or settings close (silent when data already visible)
+  useEffect(() => {
+    if (refreshSignal === lastRefreshSignalRef.current) return;
+    lastRefreshSignalRef.current = refreshSignal;
+
+    if (selectedKey !== null) {
+      setListDirty(true);
+      void loadDetail(selectedKey, { silent: true });
+    } else if (workspaceId && binding) {
+      void loadList(page, pageSize, filter, { silent: true });
+    }
+  }, [refreshSignal, selectedKey, workspaceId, binding, page, pageSize, filterKey, loadDetail, loadList]);
+
+  const handleListScroll = (e: UIEvent<HTMLDivElement>) => {
+    const scrollTop = e.currentTarget.scrollTop;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now < ignoreScrollUntilRef.current) {
+      lastScrollTopRef.current = scrollTop;
+      return;
+    }
+
+    const delta = scrollTop - lastScrollTopRef.current;
+    lastScrollTopRef.current = scrollTop;
+
+    if (scrollTop <= 16) {
+      scrollAccumRef.current = 0;
+      if (filterCollapsed) {
+        ignoreScrollUntilRef.current = now + 260;
+        setFilterCollapsed(false);
+      }
+      return;
+    }
+
+    // Reset accumulator when scroll direction flips
+    if ((delta > 0 && scrollAccumRef.current < 0) || (delta < 0 && scrollAccumRef.current > 0)) {
+      scrollAccumRef.current = 0;
+    }
+    scrollAccumRef.current += delta;
+
+    // Scrolling down through list (content moves up) -> auto-collapse filter bar
+    if (
+      !filterCollapsed &&
+      !searchFocusedRef.current &&
+      scrollTop > 48 &&
+      scrollAccumRef.current >= 24
+    ) {
+      scrollAccumRef.current = 0;
+      ignoreScrollUntilRef.current = now + 260;
+      setFilterCollapsed(true);
+      return;
+    }
+
+    // Scrolling back up (content moves down) -> auto-expand filter bar
+    if (filterCollapsed && scrollAccumRef.current <= -28) {
+      scrollAccumRef.current = 0;
+      ignoreScrollUntilRef.current = now + 260;
+      setFilterCollapsed(false);
+    }
+  };
+
+  const handleToggleFilterManual = () => {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    ignoreScrollUntilRef.current = now + 260;
+    scrollAccumRef.current = 0;
+    setFilterCollapsed((v) => !v);
+  };
+
+  const handleOpenDetail = (key: string) => {
+    setSelectedKey(key);
+    void loadDetail(key);
+  };
+
+  const handleBackToList = () => {
+    detailChannelRef.current.abort();
+    setSelectedKey(null);
+    if (listDirty && workspaceId && binding) {
+      void loadList(page, pageSize, filter);
+    }
+  };
+
+  const handleResetFilters = () => {
+    setKeywordInput('');
+    setFilter(DEFAULT_ISSUE_FILTER);
+    setPage(1);
+  };
+
+  // Detail view
+  if (selectedKey !== null) {
+    if (detailIssue) {
+      return (
+        <IssueDetailView
+          issue={detailIssue}
+          comments={detailComments}
+          loading={detailLoading}
+          error={detailError}
+          baseUrl={connectionBaseUrl}
+          onBack={handleBackToList}
+          onRefresh={() => {
+            setListDirty(true);
+            void loadDetail(selectedKey);
+          }}
+        />
+      );
+    }
+    return (
+      <div className="jira_detail" data-dsh-jira-panel-detail="">
+        <div className="jira_detailStickyHead">
+          <div className="jira_detailToolbar">
+            <div className="jira_detailKeyRow">
+              <JiraTooltip content="返回列表" side="bottom">
+                <button
+                  type="button"
+                  className="jira_iconBtn"
+                  aria-label="返回列表"
+                  onClick={handleBackToList}
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path
+                      d="M15 18l-6-6 6-6"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </button>
+              </JiraTooltip>
+              <span className="jira_issueKey">{selectedKey}</span>
+            </div>
+          </div>
+        </div>
+        <div className="jira_contentStage">
+          <div className="jira_detailBody">
+            {detailError && (
+              <div className="jira_errorBanner">
+                <span>{detailError}</span>
+                <button
+                  type="button"
+                  className="jira_pillBtn"
+                  onClick={() => void loadDetail(selectedKey)}
+                >
+                  重试
+                </button>
+              </div>
+            )}
+          </div>
+          {detailLoading && <JiraPanelLoadingOverlay label={`正在加载 ${selectedKey}…`} />}
+        </div>
+      </div>
+    );
+  }
+
+  // No workspace resolved
+  if (!workspaceId) {
+    return (
+      <div className="jira_emptyState" data-dsh-jira-panel-unbound="">
+        <div>当前会话未关联工作区，无法展示 Jira Issue。</div>
+        <div className="jira_muted">请切换到已打开的工作区会话后再绑定 Jira 项目或 JQL。</div>
+      </div>
+    );
+  }
+
+  // Unbound workspace empty state (C-05: no query, show inline bind entry)
+  if (!binding) {
+    return (
+      <div className="jira_emptyState" data-dsh-jira-panel-unbound="">
+        <div className="jira_emptyTitle">工作区「{workspaceName ?? workspaceId}」尚未绑定 Jira</div>
+        <div className="jira_muted">绑定项目 KEY 或自定义 JQL 后将展示对应 Issue 列表。</div>
+        <InlineBindingForm
+          workspaceId={workspaceId}
+          sessionId={sessionId}
+          initialBinding={null}
+          onSaved={(next) => {
+            onBindingChanged(next);
+          }}
+        />
+      </div>
+    );
+  }
+
+  const items = listData?.items ?? [];
+  const total = listData?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const headerInfo = resolveBindingHeader(binding, projects, items);
+  const wsDisplay = workspaceName ?? workspaceId;
+
+  const filterToggleTip = filterCollapsed
+    ? activeFilterCount > 0
+      ? `展开筛选（已选 ${activeFilterCount} 项）`
+      : '展开筛选'
+    : '收起筛选';
+
+  return (
+    <div className="jira_issuesTab" data-dsh-jira-panel-issues="">
+      {/* Single-row header: Project Name + Key + Workspace name (Item 4), actions on right (Items 1, 6, 7) */}
+      <div className="jira_bindingHeader">
+        <div className="jira_bindingTitleRow">
+          <JiraTooltip
+            content={headerInfo.primaryTitle}
+            side="bottom"
+            className="jira_tooltipAnchorTitle"
+          >
+            <span className="jira_bindingTitle">{headerInfo.primaryTitle}</span>
+          </JiraTooltip>
+          {headerInfo.projectKeyBadge && (
+            <span className="jira_projectKeyPill">{headerInfo.projectKeyBadge}</span>
+          )}
+          {headerInfo.isJql && (
+            <JiraTooltip content={headerInfo.jqlTooltip ?? binding.jql} side="bottom">
+              <span className="jira_badge jira_badgeJql">JQL</span>
+            </JiraTooltip>
+          )}
+          <span className="jira_headerSep" aria-hidden="true">
+            ·
+          </span>
+          <JiraTooltip
+            content={`当前工作区：${wsDisplay}`}
+            side="bottom"
+            className="jira_tooltipAnchorWs"
+          >
+            <span className="jira_bindingWorkspace">{wsDisplay}</span>
+          </JiraTooltip>
+        </div>
+
+        <div className="jira_bindingHeaderActions">
+          <JiraTooltip content={filterToggleTip} side="bottom">
+            <button
+              type="button"
+              className={
+                !filterCollapsed || activeFilterCount > 0
+                  ? 'jira_iconBtn jira_filterToggleBtn jira_iconBtnActive'
+                  : 'jira_iconBtn jira_filterToggleBtn'
+              }
+              aria-label={filterToggleTip}
+              aria-expanded={!filterCollapsed}
+              onClick={handleToggleFilterManual}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M3 5h18l-7 8v5l-4 2v-7L3 5z"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              {filterCollapsed && activeFilterCount > 0 && (
+                <span className="jira_filterDot" aria-hidden="true" />
+              )}
+            </button>
+          </JiraTooltip>
+
+          <JiraTooltip content={listLoading ? '正在刷新…' : '刷新列表'} side="bottom">
+            <button
+              type="button"
+              className={listLoading ? 'jira_iconBtn jira_iconBtnBusy' : 'jira_iconBtn'}
+              aria-label="刷新列表"
+              disabled={listLoading}
+              onClick={() => void loadList(page, pageSize, filter)}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                className={listLoading ? 'jira_spin' : undefined}
+                aria-hidden="true"
+              >
+                <path
+                  d="M21 12a9 9 0 1 1-2.64-6.36L21 8"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M21 3v5h-5"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          </JiraTooltip>
+
+          <JiraTooltip content="修改绑定" side="bottom">
+            <button
+              type="button"
+              className={editingBinding ? 'jira_iconBtn jira_iconBtnActive' : 'jira_iconBtn'}
+              aria-label="修改绑定"
+              onClick={() => setEditingBinding(true)}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M12 20h9M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          </JiraTooltip>
+        </div>
+      </div>
+
+      {/* Scroll-collapsible filter bar (Items 1, 2, 5) */}
+      <div
+        className="jira_filterCollapseWrap"
+        data-collapsed={filterCollapsed || undefined}
+        data-dsh-jira-panel-filters=""
+      >
+        <div className="jira_filterCollapseInner">
+          <div className="jira_filterBar">
+            <div className="jira_searchBox">
+              <svg
+                className="jira_searchIcon"
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="none"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="1.8" />
+                <path
+                  d="M20 20l-3.5-3.5"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                />
+              </svg>
+              <input
+                type="text"
+                className="jira_searchInput"
+                placeholder="搜索标题、描述或 Issue Key…"
+                aria-label="搜索 Issue"
+                value={keywordInput}
+                onFocus={() => {
+                  searchFocusedRef.current = true;
+                }}
+                onBlur={() => {
+                  searchFocusedRef.current = false;
+                }}
+                onChange={(e) => setKeywordInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    const trimmed = keywordInput.trim();
+                    setPage(1);
+                    setFilter((prev) =>
+                      prev.keyword === trimmed ? prev : { ...prev, keyword: trimmed },
+                    );
+                  }
+                }}
+              />
+              {keywordInput && (
+                <JiraTooltip content="清空搜索" side="bottom">
+                  <button
+                    type="button"
+                    className="jira_searchClearBtn"
+                    aria-label="清空搜索"
+                    onClick={() => {
+                      setKeywordInput('');
+                      setPage(1);
+                      setFilter((prev) => (prev.keyword ? { ...prev, keyword: '' } : prev));
+                    }}
+                  >
+                    ×
+                  </button>
+                </JiraTooltip>
+              )}
+            </div>
+
+            <div className="jira_filterRow">
+              <JiraMultiSelect
+                ariaLabel="按状态筛选"
+                placeholder="全部状态"
+                values={filter.statuses}
+                options={statusOptions}
+                exclusiveValues={EXCLUSIVE_STATUS_VALUES}
+                onChange={(next) => {
+                  setPage(1);
+                  setFilter((prev) => ({ ...prev, statuses: next }));
+                }}
+              />
+
+              <JiraMultiSelect
+                ariaLabel="按类型筛选"
+                placeholder="全部类型"
+                values={filter.issueTypes}
+                options={issueTypeOptions}
+                onChange={(next) => {
+                  setPage(1);
+                  setFilter((prev) => ({ ...prev, issueTypes: next }));
+                }}
+              />
+
+              <JiraMultiSelect
+                ariaLabel="按人员筛选"
+                placeholder="全部人员"
+                values={filter.assignees}
+                options={ASSIGNEE_OPTIONS}
+                onChange={(next) => {
+                  setPage(1);
+                  setFilter((prev) => ({
+                    ...prev,
+                    assignees: next as AssigneeFilterOption[],
+                  }));
+                }}
+              />
+
+              {filterActive && (
+                <JiraTooltip content="重置全部筛选条件" side="bottom">
+                  <button
+                    type="button"
+                    className="jira_filterResetBtn"
+                    onClick={handleResetFilters}
+                  >
+                    重置
+                  </button>
+                </JiraTooltip>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Scrollable list area wrapped in panel-scoped stage for centered loading overlay */}
+      <div className="jira_contentStage">
+        <div className="jira_issueListScroll" onScroll={handleListScroll}>
+          {listError && (
+            <div className="jira_errorBanner">
+              <span>{listError}</span>
+              <button
+                type="button"
+                className="jira_pillBtn"
+                onClick={() => void loadList(page, pageSize, filter)}
+              >
+                重试
+              </button>
+            </div>
+          )}
+
+          {!listLoading && items.length === 0 && !listError ? (
+            <div className="jira_emptyState">
+              <div>
+                {filterActive ? '没有符合当前筛选条件的 Issue。' : '当前绑定范围内没有 Issue 记录。'}
+              </div>
+              {filterActive && (
+                <div>
+                  <button type="button" className="jira_pillBtn" onClick={handleResetFilters}>
+                    清空筛选
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="jira_issueList">
+              {items.map((issue) => {
+                const browseUrl = buildIssueBrowseUrl(connectionBaseUrl, issue.key);
+                return (
+                  <div
+                    key={issue.key}
+                    role="button"
+                    tabIndex={0}
+                    className="jira_issueRow"
+                    onClick={() => handleOpenDetail(issue.key)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleOpenDetail(issue.key);
+                      }
+                    }}
+                  >
+                    <div className="jira_issueRowTop">
+                      <span className="jira_issueKey">{issue.key}</span>
+                      <JiraTooltip content={issue.summary} className="jira_tooltipAnchorFlex">
+                        <span className="jira_issueSummary">{issue.summary}</span>
+                      </JiraTooltip>
+                      <div className="jira_rowQuickActions">
+                        <CopyIconButton
+                          text={issue.key}
+                          label="复制编号"
+                          copiedLabel="已复制编号"
+                          variant="key"
+                          size="sm"
+                          stopPropagation
+                        />
+                        {browseUrl && (
+                          <CopyIconButton
+                            text={browseUrl}
+                            label="复制 Issue 链接"
+                            copiedLabel="已复制链接"
+                            variant="link"
+                            size="sm"
+                            stopPropagation
+                          />
+                        )}
+                      </div>
+                    </div>
+                    <div className="jira_issueRowBottom">
+                      <div className="jira_badgeGroup">
+                        <JiraTooltip content={`状态：${issue.status.name}`}>
+                          <span className={statusBadgeClass(issue.status.statusCategory)}>
+                            {issue.status.name}
+                          </span>
+                        </JiraTooltip>
+                        <JiraTooltip content={`类型：${issue.issueType.name}`}>
+                          <span className={issueTypeBadgeClass(issue.issueType.name)}>
+                            {issue.issueType.name}
+                          </span>
+                        </JiraTooltip>
+                        {issue.priority && (
+                          <JiraTooltip content={`优先级：${issue.priority.name}`}>
+                            <span className={priorityBadgeClass(issue.priority.name)}>
+                              {issue.priority.name}
+                            </span>
+                          </JiraTooltip>
+                        )}
+                      </div>
+                      <div className="jira_issueRowRight">
+                        <JiraTooltip
+                          content={`经办人：${issue.assignee?.displayName ?? '未指派'}`}
+                          className="jira_tooltipAnchorTrunc"
+                        >
+                          <span className="jira_assigneeText">
+                            {issue.assignee?.displayName ?? '未指派'}
+                          </span>
+                        </JiraTooltip>
+                        <span className="jira_timeText jira_mono">
+                          {formatDateTime(issue.updated)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {listLoading && (
+          <JiraPanelLoadingOverlay
+            label={items.length > 0 ? '正在刷新列表…' : '正在加载列表…'}
+            offsetBottom
+          />
+        )}
+      </div>
+
+      {/* Floating bottom pagination bar with custom JiraSelect & JiraTooltip */}
+      <div className="jira_floatingPagination" data-dsh-jira-panel-pagination="">
+        <span className="jira_muted jira_pageTotal">共 {total} 条</span>
+        <div className="jira_paginationControls">
+          <JiraSelect
+            ariaLabel="每页显示条数"
+            value={String(pageSize)}
+            options={PAGE_SIZE_SELECT_OPTIONS}
+            compact
+            placement="top"
+            onChange={(val) => {
+              setPageSize(Number(val));
+              setPage(1);
+            }}
+          />
+          <JiraTooltip content="上一页" side="top">
+            <button
+              type="button"
+              className="jira_iconBtn"
+              aria-label="上一页"
+              disabled={page <= 1 || listLoading}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M15 18l-6-6 6-6"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          </JiraTooltip>
+          <span className="jira_muted jira_mono jira_pageNum">
+            {page} / {totalPages}
+          </span>
+          <JiraTooltip content="下一页" side="top">
+            <button
+              type="button"
+              className="jira_iconBtn"
+              aria-label="下一页"
+              disabled={!listData?.hasMore || listLoading}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M9 18l6-6-6-6"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          </JiraTooltip>
+        </div>
+      </div>
+
+      {/* Item 6: Modal dialog for editing workspace binding regardless of scroll position */}
+      <JiraModalDialog
+        open={editingBinding}
+        title="修改工作区绑定"
+        onClose={() => setEditingBinding(false)}
+        dataAttr="data-dsh-jira-panel-binding-dialog"
+      >
+        <InlineBindingForm
+          workspaceId={workspaceId}
+          sessionId={sessionId}
+          initialBinding={binding}
+          embeddedInModal
+          onSaved={(next) => {
+            setEditingBinding(false);
+            onBindingChanged(next);
+          }}
+          onCancel={() => setEditingBinding(false)}
+        />
+      </JiraModalDialog>
+    </div>
+  );
+}

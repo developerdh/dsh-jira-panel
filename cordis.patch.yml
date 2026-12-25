@@ -1,0 +1,4 @@
+- insert:
+    - id: '@dsh-external/dsh-jira-panel'
+      name: 'dsh-jira-panel'
+      config: {}
