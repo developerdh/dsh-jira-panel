@@ -38,7 +38,7 @@ export function resolveContextProjects(
   const keys = binding?.projectKey
     ? [binding.projectKey]
     : binding?.jql
-      ? extractProjectsFromJql(binding.jql)
+      ? extractProjectsFromJql(binding.jql, catalog)
       : [];
   return keys.map((key) => {
     const found = catalog.find((p) => p.key.toLowerCase() === key.toLowerCase());
@@ -54,14 +54,12 @@ export function formatContextKeyBadge(
   return projects.length === 1 ? projects[0].key : `${projects[0].key} +${projects.length - 1}`;
 }
 
-/** Full `KEY · 项目名` list joined for the aggregated badge tooltip. */
+/** Full project KEY list joined for the KEY badge tooltip (keys only, no project names). */
 export function formatContextKeyTooltip(
   projects: readonly PanelContextProject[],
 ): string | undefined {
   if (projects.length === 0) return undefined;
-  return projects
-    .map((p) => (p.name && p.name !== p.key ? `${p.key} · ${p.name}` : p.key))
-    .join('、');
+  return projects.map((p) => p.key).join('、');
 }
 
 /**

@@ -14,9 +14,9 @@ const SHORTCUT_DEGRADE = '[dsh-jira-panel] 快捷键服务不可用，跳过快�
 export const SHORTCUT_DEFAULTS: Readonly<
   Partial<Record<ShortcutProfileLike, ShortcutBindingLike>>
 > = {
-  'desktop:macos': { code: 'KeyK', modifiers: ['primary'] },
-  'desktop:windows': { code: 'KeyK', modifiers: ['primary'] },
-  'desktop:linux': { code: 'KeyK', modifiers: ['primary'] },
+  'desktop:macos': { code: 'KeyK', modifiers: ['primary', 'alt'] },
+  'desktop:windows': { code: 'KeyK', modifiers: ['primary', 'alt'] },
+  'desktop:linux': { code: 'KeyK', modifiers: ['primary', 'alt'] },
   'web:windows': { code: 'KeyK', modifiers: ['primary', 'alt'] },
 };
 

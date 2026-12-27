@@ -41,6 +41,7 @@ export function IssuesTab(props: { queryCtx: PanelQueryContext }) {
       queryCtx={queryCtx}
       scope={binding}
       initialFilterCollapsed={false}
+      liftFilterToggleToTabBar
       dataAttr="data-dsh-jira-panel-issues"
     />
   );

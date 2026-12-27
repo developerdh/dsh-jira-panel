@@ -207,3 +207,138 @@ export function formatActivitySummary(event: ActivityEvent): string {
   const list = fields.length > 0 ? fields.join('、') : (event.fields ?? []).join('、');
   return list ? `${author} 更新了 ${list}` : `${author} 更新了 Issue`;
 }
+
+export type ActivityEventCategory = 'comment' | 'status' | 'create' | 'edit';
+
+/** Classifies an activity event for semantic accent colors. */
+export function activityEventCategory(event: ActivityEvent): ActivityEventCategory {
+  if (event.type === 'comment') return 'comment';
+  if (event.type === 'created') return 'create';
+  if (event.type === 'change' && isStatusChange(event)) return 'status';
+  return 'edit';
+}
+
+const FIELD_LABEL_MAP: Record<string, string> = {
+  status: '状态',
+  resolution: '解决结果',
+  assignee: '经办人',
+  'fix version': '修复版本',
+  'fix version/s': '修复版本',
+  fixversions: '修复版本',
+  priority: '优先级',
+  summary: '标题',
+  description: '描述',
+};
+
+/** Maps canonical Jira activity field names into concise Chinese display labels. */
+export function translateActivityFieldName(field: string): string {
+  const key = field.trim().toLowerCase();
+  return FIELD_LABEL_MAP[key] ?? field.trim();
+}
+
+export type ActivityChangeTone = 'done' | 'prog' | 'ver' | '';
+
+/** Semantic tone for the target value of a field change diff chip. */
+export function activityChangeTone(field: string, to?: string): ActivityChangeTone {
+  if (/fix\s*version|修复版本/i.test(field)) return 'ver';
+  if (!to) return '';
+  if (/完成|已解决|已关闭|done|closed|resolved/i.test(to)) return 'done';
+  if (/进行中|处理中|开发中|测试中|in\s*progress/i.test(to)) return 'prog';
+  return '';
+}
+
+/** Concise prototype-style action phrase without repeating the actor name. */
+export function formatActivityActionText(event: ActivityEvent): string {
+  if (event.type === 'created') return '创建了 Issue';
+  if (event.type === 'comment') return '添加了评论';
+  const rawFields =
+    event.changes && event.changes.length > 0
+      ? event.changes.map((c) => c.field)
+      : (event.fields ?? []);
+  const labels: string[] = [];
+  for (const f of rawFields) {
+    const label = translateActivityFieldName(f);
+    if (label && !labels.includes(label)) labels.push(label);
+  }
+  if (labels.length === 0) return '更新了 Issue';
+  if (labels.length === 1) return `更新了${labels[0]}`;
+  if (labels.length === 2) return `更新了${labels[0]}与${labels[1]}`;
+  return `更新了${labels[0]}、${labels[1]} 等 ${labels.length} 项`;
+}
+
+/** Prototype-style sticky date group header: `今天 · M月D日`, `昨天 · M月D日`, or `YYYY-MM-DD`. */
+export function formatActivityDateHeader(raw: string, now = new Date()): string {
+  const ms = timestampMs(raw);
+  if (ms === 0) return '未知日期';
+  const d = new Date(ms);
+  const label = activityDateGroupLabel(raw, now);
+  if (label === '今天' || label === '昨天') {
+    return `${label} · ${d.getMonth() + 1}月${d.getDate()}日`;
+  }
+  return label;
+}
+
+function pad2(n: number): string {
+  return n < 10 ? `0${n}` : String(n);
+}
+
+/** Compact relative / calendar timestamp for activity card headers. */
+export function formatActivityRelativeTime(raw: string, now = new Date()): string {
+  const ms = timestampMs(raw);
+  if (ms === 0) return raw || '—';
+  const d = new Date(ms);
+  const diffMs = now.getTime() - ms;
+  const hhmm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  const group = activityDateGroupLabel(raw, now);
+
+  if (diffMs >= 0 && diffMs < 60_000) return '刚刚';
+  if (diffMs >= 0 && diffMs < 3_600_000) return `${Math.floor(diffMs / 60_000)}分钟前`;
+  if (group === '今天' && diffMs >= 0 && diffMs < 86_400_000) {
+    return `${Math.max(1, Math.floor(diffMs / 3_600_000))}小时前`;
+  }
+  if (group === '昨天') return `昨天 ${hhmm}`;
+  if (d.getFullYear() === now.getFullYear()) {
+    return `${d.getMonth() + 1}月${d.getDate()}日 ${hhmm}`;
+  }
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${hhmm}`;
+}
+
+const AVATAR_PALETTE = [
+  '#3b82f6',
+  '#6366f1',
+  '#22a06b',
+  '#0ea5a4',
+  '#d97706',
+  '#ec4899',
+] as const;
+
+/** Deterministic accessible avatar background color per author name. */
+export function activityAvatarColor(name: string): string {
+  const key = name.trim() || '?';
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) {
+    hash = (hash * 31 + key.charCodeAt(i)) | 0;
+  }
+  return AVATAR_PALETTE[Math.abs(hash) % AVATAR_PALETTE.length];
+}
+
+/** Computes local event counts for each activity filter pill without network requests. */
+export function countActivityByFilter(
+  events: readonly ActivityEvent[],
+  myself?: UserDto | null,
+): Record<ActivityFilterPill, number> {
+  const counts: Record<ActivityFilterPill, number> = {
+    all: events.length,
+    status: 0,
+    comment: 0,
+    'create-edit': 0,
+    mine: 0,
+  };
+  for (const ev of events) {
+    if (matchesActivityFilter(ev, 'status', myself)) counts.status++;
+    if (matchesActivityFilter(ev, 'comment', myself)) counts.comment++;
+    if (matchesActivityFilter(ev, 'create-edit', myself)) counts['create-edit']++;
+    if (matchesActivityFilter(ev, 'mine', myself)) counts.mine++;
+  }
+  return counts;
+}

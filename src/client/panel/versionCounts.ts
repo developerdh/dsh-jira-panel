@@ -27,6 +27,7 @@ export async function fetchVersionCountsBounded(
     concurrency?: number;
     signal?: AbortSignal;
     onProgress?: (done: number, total: number) => void;
+    onItem?: (versionId: string, count: VersionIssueCounts) => void;
   },
 ): Promise<BoundedCountsResult> {
   const limit = Math.max(1, Math.min(16, opts?.concurrency ?? VERSION_COUNTS_CONCURRENCY));
@@ -41,6 +42,7 @@ export async function fetchVersionCountsBounded(
       const versionId = versionIds[cursor++];
       try {
         counts[versionId] = await fetcher(versionId, opts?.signal ?? new AbortController().signal);
+        opts?.onItem?.(versionId, counts[versionId]);
       } catch (err) {
         if (opts?.signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
           return;

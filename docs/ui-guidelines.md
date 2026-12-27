@@ -28,8 +28,9 @@
 | 圆角 | `--jira-radius-s`（6px）/ `--jira-radius-m`（8px）/ `--jira-radius-xl`（12px） |
 | 阴影 | `--jira-shadow-card` / `--jira-shadow-card-hover` / `--jira-shadow-float` |
 | 顶栏上下文 / 弱化占位 | `--jira-header-bg` / `--jira-header-border` / `--jira-context-name` / `--jira-context-muted` |
-| 上下文 KEY 胶囊 / JQL 胶囊 / 修改绑定按钮 | `--jira-context-badge-bg` / `--jira-context-badge-fg` / `--jira-context-badge-bd`；`--jira-context-jql-bg` / `--jira-context-jql-fg` / `--jira-context-jql-bd`；`--jira-edit-btn-bg` / `--jira-edit-btn-bd` |
+| 上下文 KEY 胶囊 / JQL 胶囊 | `--jira-context-badge-bg` / `--jira-context-badge-fg` / `--jira-context-badge-bd`；`--jira-context-jql-bg` / `--jira-context-jql-fg` / `--jira-context-jql-bd` |
 | 第二行标签栏与刷新按钮 | `--jira-tabbar-bg` / `--jira-tabbar-border` / `--jira-tabbar-active-bg` / `--jira-tabbar-active-fg` / `--jira-tabbar-active-bar`；`--jira-refresh-bg` / `--jira-refresh-bd` / `--jira-refresh-fg` |
+| 活动日志分层基底（滚动底 / 卡片底 / 内嵌块底） | `--jira-act-stage-bg` / `--jira-act-card-bg` / `--jira-act-inner-bg` |
 
 浮层（下拉菜单、说明气泡、设置覆盖层）必须使用不透明背景令牌（如 `--jira-bg-panel`、`--jira-bg-elev2`），不得直接透明穿透底层列表内容。
 
@@ -60,11 +61,11 @@
 
 ### 3.4 面板两行头部与标签栏
 
-- **第 1 行（共享上下文）**：左侧固定「Jira 面板」图标与标题，紧随其后展示跨标签共享的项目上下文；右侧集中「修改绑定」按钮、外部打开链接与设置齿轮，操作区 `flex: none` 不被挤压。
+- **第 1 行（共享上下文）**：左侧固定「Jira 面板」图标与标题，经 `1.5px × 14px` 竖线（`.jira_headerDivider`，颜色 `--jira-header-divider`）分隔后紧接展示跨标签共享的项目上下文（名称 `font-weight: 500` 以与 `600` 主标题区分主次）；右侧集中纯图标按钮（修改绑定、外部打开链接与设置齿轮，均使用 `.jira_iconBtn` + `JiraTooltip`、不带文字），操作区 `flex: none` 不被挤压。
 - 上下文展示名称优先级为 **用户自定义备注名 > 解析项目名 > 默认占位**（`multiple` 为「多项目」、`none` 为「全部项目」，`none` 默认占位弱化展示）；名称容器 `.jira_contextName` 固定 `max-width: 10em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap`，悬停经 `JiraTooltip` 展示完整名称。
-- 项目 KEY 胶囊：单项目显示 `KEY`，多项目聚合显示 `[首项目KEY +N]`，`none` 态省略；悬停胶囊以 `JiraTooltip` 列出全部项目名与 KEY。仅当上下文来自 JQL 时展示 `[JQL]` 胶囊，悬停展示完整 JQL 原文。
-- **第 2 行（视图导航）**：`Issues / 发布版本 / 活动日志` 固定顺序独立成行，刷新按钮固定在最右侧，仅刷新当前激活标签并呈现加载态；非激活标签不产生刷新请求。
-- 窄容器下通过 `@container (max-width: 420px)` 收紧间距、将「修改绑定」收为纯图标按钮（保留 `aria-label` 与 Tooltip），上下文名称由 flex 收缩继续省略，不发生横向溢出。
+- 项目 KEY 胶囊：单项目显示 `KEY`，多项目聚合显示 `[首项目KEY +N]`，`none` 态省略；悬停胶囊以 `JiraTooltip` 仅列出全部项目 KEY。仅当上下文来自 JQL 时展示 `[JQL]` 胶囊，悬停展示完整 JQL 原文。
+- **第 2 行（视图导航与融合衔接）**：`Issues / 发布版本 / 活动日志` 固定顺序独立成行；选中标签采用顶部圆角、顶部强调条（`::before` `border-top`）与与内容区同色的底边（`--jira-tabbar-active-bg` = `--jira-bg-panel`），通过 `.jira_tabStrip` 负底边距覆盖标签栏底部分割线，与下方内容区无缝融合为整体。最右侧操作区固定纯图标「刷新」按钮（仅刷新当前激活标签并呈现加载态，非激活标签无刷新请求）；`Issues` 列表态的筛选图标按钮提升至同一排、位于「刷新」按钮左侧，不再挤占内容区顶部独立行。
+- 窄容器下通过 `@container (max-width: 420px)` 收紧两行头部与标签内边距，上下文名称由 flex 收缩继续省略，不发生横向溢出。
 
 ## 4. 组件与排版
 
@@ -89,8 +90,8 @@
 - 三页签固定按 `Issues` → `发布版本` → `活动日志` 顺序排列，使用 `.jira_tabPane` 显隐保活；仅激活页签轮询，非激活页签暂停并在切回超时（`>= refreshIntervalMs`）后静默探测。
 - 各标签内容区 **不得** 重复渲染标签大标题、项目上下文条或内置刷新按钮：Issues 直接以筛选条起始，发布版本以筛选条/状态胶囊起始，活动日志以本地筛选胶囊起始；仅保留必要的钻取头（发布版本 L2/L3 返回图标 + 版本名、详情工具栏）。
 - 「发布版本」为强单项目视图：多项目上下文在筛选条左侧提供目标项目 `<select>`（默认首项，项目列表变化且旧值不存在时自动重置）；无项目态展示空态绑定引导并指向顶栏「修改绑定」，同时提供经 `bindings.update` 的直接绑定入口；未绑定与无项目态均不发起查询。
-- 「发布版本」页签使用 `.jira_releaseStatusPills` 状态筛选与 `.jira_versionCard` 版本卡片（进度条与已解决/未解决计数）；L2/L3 返回按钮一律为纯图标 `.jira_iconBtn` + `JiraTooltip`（不带文字），L2 筛选栏默认折叠、图标角标显示生效条件数。
-- 「活动日志」页签使用日期分组时间线（今天/昨天/具体日期）与本地筛选胶囊 `.jira_activityPill`，副标题右侧不展示探测间隔文案；新活动提示浮条 `.jira_newActivityBanner` 位于内容区顶部，不重置用户阅读位置。
+- 「发布版本」页签使用 `.jira_releaseStatusPills` 状态筛选与 `.jira_versionCard` 版本卡片（进度条与已解决/未解决计数）；版本计数在后台静默加载并就地无感更新，不展示「正在加载版本计数」进度条或单卡「正在加载计数…」闪烁文案；L2/L3 返回按钮一律为纯图标 `.jira_iconBtn` + `JiraTooltip`（不带文字），L2 筛选栏默认折叠、图标角标显示生效条件数。
+- 「活动日志」页签使用日期分组时间线（`今天 · M月D日` / `昨天 · M月D日` / 具体日期 + 分割线）与带本地计数的筛选胶囊 `.jira_activityPill`，副标题右侧不展示探测间隔文案；时间线保留原型空心圆点与竖向轴线，卡片内部取消大头像列缩进（行内小头像头行 + 全宽 Issue 引用条 + 字段变更 diff 胶囊 / 可展开评论引用块），兼顾时间线层次与窄屏数据展示宽度；新活动提示浮条 `.jira_newActivityBanner` 位于内容区顶部，不重置用户阅读位置。
 - 详情页的描述、评论及文本类扩展/自定义字段统一经白名单 wiki 渲染器输出，禁止 `<img>`、`script`、`iframe` 与危险协议；超长扩展/自定义字段默认折叠并提供「展开/收起」开关。
 - 列表可见时按 `panel.refreshIntervalMs` 轮询，但**不得重置或关闭未提交的内联绑定表单**；详情态不自动重绘打断阅读；活动日志不响应 AI 写工具触发的面板刷新信号。
 - 顶栏「修改绑定」复用 `InlineBindingForm` 与 `bindings.update`（C-10），保存后立即更新本地绑定状态并通过 `contextKey` 重置、`refreshSignal` 通知各视图；取消仅关闭弹窗、不写回。

@@ -1,7 +1,7 @@
 import { IssueBoardIcon } from '../ui/panelIcon.js';
 import { JiraTooltip } from '../ui/primitives.js';
 import type { PanelContext } from './panelContext.js';
-import { PANEL_TABS, type TabExternalLink } from './tabs.js';
+import { PANEL_TABS, type TabExternalLink, type TabFilterToggleState } from './tabs.js';
 import type { PanelTabId } from './tabKeepAlive.js';
 
 export interface PanelHeaderProps {
@@ -9,17 +9,19 @@ export interface PanelHeaderProps {
   externalLink: TabExternalLink | null;
   sheetId: string;
   settingsOpen: boolean;
+  bindingEditOpen?: boolean;
   onEditBinding: () => void;
   onToggleSettings: () => void;
 }
 
-/** Row 1: shared project context on the left, global actions on the right. */
+/** Row 1: shared project context on the left, global icon actions on the right. */
 export function PanelHeader(props: PanelHeaderProps) {
   const {
     context,
     externalLink,
     sheetId,
     settingsOpen,
+    bindingEditOpen = false,
     onEditBinding,
     onToggleSettings,
   } = props;
@@ -31,6 +33,8 @@ export function PanelHeader(props: PanelHeaderProps) {
         <IssueBoardIcon size={16} className="jira_brandIcon" />
         <span className="jira_headerTitle">Jira 面板</span>
       </div>
+
+      <span className="jira_headerDivider" aria-hidden="true" />
 
       <div className="jira_contextGroup" data-dsh-jira-panel-context="" data-mode={context.mode}>
         <JiraTooltip
@@ -71,12 +75,13 @@ export function PanelHeader(props: PanelHeaderProps) {
         <JiraTooltip content="修改绑定" side="bottom">
           <button
             type="button"
-            className="jira_headerEditBtn"
+            className={bindingEditOpen ? 'jira_iconBtn jira_iconBtnActive' : 'jira_iconBtn'}
             aria-label="修改绑定"
+            aria-expanded={bindingEditOpen}
             data-dsh-jira-panel-edit-binding=""
             onClick={onEditBinding}
           >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path
                 d="M12 20h9M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"
                 stroke="currentColor"
@@ -85,7 +90,6 @@ export function PanelHeader(props: PanelHeaderProps) {
                 strokeLinejoin="round"
               />
             </svg>
-            <span className="jira_headerEditBtnText">修改绑定</span>
           </button>
         </JiraTooltip>
 
@@ -149,14 +153,23 @@ export function PanelHeader(props: PanelHeaderProps) {
 export interface PanelTabBarProps {
   activeTabId: PanelTabId;
   loading: boolean;
+  filterToggle?: TabFilterToggleState | null;
   onActivateTab: (tabId: PanelTabId) => void;
   onRefresh: () => void;
 }
 
-/** Row 2: independent view tab bar with a fixed right-aligned refresh button. */
+/** Row 2: independent view tab bar with optional filter toggle (left) and refresh icon (right). */
 export function PanelTabBar(props: PanelTabBarProps) {
-  const { activeTabId, loading, onActivateTab, onRefresh } = props;
+  const { activeTabId, loading, filterToggle = null, onActivateTab, onRefresh } = props;
   const activeTab = PANEL_TABS.find((t) => t.id === activeTabId) ?? PANEL_TABS[0];
+
+  const filterTip = filterToggle
+    ? filterToggle.collapsed
+      ? filterToggle.activeCount > 0
+        ? `展开筛选（已选 ${filterToggle.activeCount} 项）`
+        : '展开筛选'
+      : '收起筛选'
+    : '';
 
   return (
     <div className="jira_tabBar" data-dsh-jira-panel-tab-bar="">
@@ -179,6 +192,37 @@ export function PanelTabBar(props: PanelTabBarProps) {
       </div>
 
       <div className="jira_tabBarActions">
+        {filterToggle && (
+          <JiraTooltip content={filterTip} side="bottom">
+            <button
+              type="button"
+              className={
+                !filterToggle.collapsed || filterToggle.activeCount > 0
+                  ? 'jira_iconBtn jira_filterToggleBtn jira_iconBtnActive'
+                  : 'jira_iconBtn jira_filterToggleBtn'
+              }
+              aria-label={filterTip}
+              aria-expanded={!filterToggle.collapsed}
+              data-dsh-jira-panel-filter-toggle=""
+              onClick={filterToggle.onToggle}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M3 5h18l-7 8v5l-4 2v-7L3 5z"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              {filterToggle.collapsed && filterToggle.activeCount > 0 && (
+                <span className="jira_filterCountBadge" aria-hidden="true">
+                  {filterToggle.activeCount}
+                </span>
+              )}
+            </button>
+          </JiraTooltip>
+        )}
+
         <JiraTooltip content={loading ? '正在刷新…' : `刷新${activeTab.label}`} side="bottom">
           <button
             type="button"
@@ -193,8 +237,8 @@ export function PanelTabBar(props: PanelTabBarProps) {
             onClick={onRefresh}
           >
             <svg
-              width="13"
-              height="13"
+              width="14"
+              height="14"
               viewBox="0 0 24 24"
               fill="none"
               className={loading ? 'jira_spin' : undefined}
@@ -215,7 +259,6 @@ export function PanelTabBar(props: PanelTabBarProps) {
                 strokeLinejoin="round"
               />
             </svg>
-            <span>刷新</span>
           </button>
         </JiraTooltip>
       </div>

@@ -1,4 +1,4 @@
-import type { WorkspaceBinding } from './api.js';
+import type { ProjectDto, WorkspaceBinding } from './api.js';
 
 export type AssigneeFilterOption = 'me' | 'reported' | 'unassigned';
 
@@ -315,121 +315,154 @@ function unwrapOuterParens(tokens: JqlToken[]): JqlToken[] {
   return arr;
 }
 
-function splitTopLevelConjunctions(tokens: JqlToken[]): JqlToken[][] {
-  const atoms: JqlToken[][] = [];
+function splitTopLevelByKeyword(tokens: JqlToken[], keyword: string): JqlToken[][] {
+  const parts: JqlToken[][] = [];
   let depth = 0;
   let current: JqlToken[] = [];
   for (const token of tokens) {
     if (token.kind === 'lparen') depth++;
     else if (token.kind === 'rparen') depth = Math.max(0, depth - 1);
-    if (depth === 0 && isKeyword(token, 'AND')) {
-      atoms.push(current);
+    if (depth === 0 && isKeyword(token, keyword)) {
+      parts.push(current);
       current = [];
       continue;
     }
     current.push(token);
   }
-  atoms.push(current);
-  return atoms;
+  parts.push(current);
+  return parts;
 }
 
-function hasKeywordAtDepthZero(tokens: JqlToken[], keyword: string): boolean {
-  let depth = 0;
-  for (const token of tokens) {
-    if (token.kind === 'lparen') depth++;
-    else if (token.kind === 'rparen') depth = Math.max(0, depth - 1);
-    else if (depth === 0 && isKeyword(token, keyword)) return true;
+function resolveProjectIdentifier(
+  token: JqlToken | undefined,
+  catalog?: readonly ProjectDto[],
+): string | null {
+  if (!token || (token.kind !== 'string' && token.kind !== 'word')) return null;
+  const raw = token.value.trim();
+  if (!raw) return null;
+
+  if (catalog && catalog.length > 0) {
+    const lower = raw.toLowerCase();
+    const byKey = catalog.find((p) => p.key.toLowerCase() === lower);
+    if (byKey) return byKey.key.toUpperCase();
+    if (NUMERIC_ID_RE.test(raw)) {
+      const byId = catalog.find((p) => p.id === raw);
+      if (byId) return byId.key.toUpperCase();
+    }
+    const byName = catalog.find((p) => p.name.trim().toLowerCase() === lower);
+    if (byName) return byName.key.toUpperCase();
   }
-  return false;
+
+  return PROJECT_KEY_RE.test(raw) ? raw.toUpperCase() : null;
 }
 
-function readJqlKeyValue(tokens: JqlToken[], start: number): { key: string | null; next: number } {
-  const token = tokens[start];
-  if (!token) return { key: null, next: start };
-  if (token.kind === 'string' || token.kind === 'word') {
-    const raw = token.value.trim();
-    return { key: PROJECT_KEY_RE.test(raw) ? raw.toUpperCase() : null, next: start + 1 };
-  }
-  return { key: null, next: start };
+interface ProjectEvalResult {
+  valid: boolean;
+  projects: string[];
 }
 
-function analyzeProjectAtoms(tokens: JqlToken[], found: string[]): boolean {
-  const atoms = splitTopLevelConjunctions(tokens);
-  for (const rawAtom of atoms) {
-    const atom = unwrapOuterParens(rawAtom);
-    if (atom.length === 0) continue;
+function evaluateProjectExpr(
+  rawTokens: JqlToken[],
+  catalog?: readonly ProjectDto[],
+): ProjectEvalResult {
+  const tokens = unwrapOuterParens(rawTokens);
+  if (tokens.length === 0) return { valid: true, projects: [] };
 
-    const hasOr = hasKeywordAtDepthZero(atom, 'OR');
-    const hasProject = atom.some((t) => isKeyword(t, 'PROJECT'));
-    if (hasOr) {
-      // OR branches that mention project make the project scope ambiguous
-      if (hasProject) return false;
-      continue;
-    }
-
-    const hasNot = atom.some((t) => isKeyword(t, 'NOT'));
-    if (hasProject && hasNot) return false;
-
-    const projectIdx = atom.findIndex((t) => isKeyword(t, 'PROJECT'));
-    if (projectIdx === -1) {
-      // Nested group without top-level project keyword (e.g. "(project = A AND status = Open)")
-      if (atom.some((t) => t.kind === 'lparen')) {
-        if (!analyzeProjectAtoms(atom, found)) return false;
-      }
-      continue;
-    }
-
-    const op = atom[projectIdx + 1];
-    if (!op || (op.kind !== 'op' && !isKeyword(op, 'IN'))) return false;
-    if (op.value === '!=' || op.value === '!~') return false;
-
-    if (op.value === '=') {
-      const { key } = readJqlKeyValue(atom, projectIdx + 2);
-      if (!key) return false;
-      if (!found.includes(key)) found.push(key);
-      continue;
-    }
-
-    if (op.value.toUpperCase() === 'IN' || (op.kind === 'word' && op.value.toUpperCase() === 'IN')) {
-      let cursor = projectIdx + 2;
-      if (atom[cursor]?.kind === 'lparen') {
-        cursor++;
-        let keys = 0;
-        while (cursor < atom.length && atom[cursor].kind !== 'rparen') {
-          const item = atom[cursor];
-          if (item.kind === 'string' || item.kind === 'word') {
-            const raw = item.value.trim();
-            if (!PROJECT_KEY_RE.test(raw)) return false;
-            const key = raw.toUpperCase();
-            if (!found.includes(key)) found.push(key);
-            keys++;
-          } else if (item.kind !== 'comma') {
-            return false;
-          }
-          cursor++;
+  // 1. Depth-0 OR disjunction (lowest precedence in JQL)
+  const orBranches = splitTopLevelByKeyword(tokens, 'OR');
+  if (orBranches.length > 1) {
+    const union: string[] = [];
+    let allConstrained = true;
+    for (const branch of orBranches) {
+      const res = evaluateProjectExpr(branch, catalog);
+      if (!res.valid) return { valid: false, projects: [] };
+      if (res.projects.length === 0) {
+        allConstrained = false;
+      } else {
+        for (const k of res.projects) {
+          if (!union.includes(k)) union.push(k);
         }
-        if (cursor >= atom.length || atom[cursor].kind !== 'rparen' || keys === 0) return false;
-        continue;
       }
     }
-    return false;
+    // Every OR branch constrains project -> unambiguous union; any unconstrained branch -> ambiguous OR
+    return { valid: true, projects: allConstrained ? union : [] };
   }
-  return true;
+
+  // 2. Depth-0 AND conjunction
+  const andAtoms = splitTopLevelByKeyword(tokens, 'AND');
+  if (andAtoms.length > 1) {
+    const constrainedSets: string[][] = [];
+    for (const atom of andAtoms) {
+      const res = evaluateProjectExpr(atom, catalog);
+      if (!res.valid) return { valid: false, projects: [] };
+      if (res.projects.length > 0) constrainedSets.push(res.projects);
+    }
+    if (constrainedSets.length === 0) return { valid: true, projects: [] };
+    if (constrainedSets.length === 1) return { valid: true, projects: constrainedSets[0] };
+    // Intersection of multiple constrained AND atoms
+    const intersected = constrainedSets[0].filter((k) =>
+      constrainedSets.slice(1).every((set) => set.includes(k)),
+    );
+    return { valid: true, projects: intersected };
+  }
+
+  // 3. Prefix NOT negation
+  if (isKeyword(tokens[0], 'NOT')) {
+    const hasProject = tokens.slice(1).some((t) => isKeyword(t, 'PROJECT'));
+    return hasProject ? { valid: false, projects: [] } : { valid: true, projects: [] };
+  }
+
+  // 4. Atomic predicate
+  if (!tokens.some((t) => isKeyword(t, 'PROJECT'))) {
+    return { valid: true, projects: [] };
+  }
+  if (!isKeyword(tokens[0], 'PROJECT')) {
+    return { valid: false, projects: [] };
+  }
+
+  const op = tokens[1];
+  if (!op) return { valid: false, projects: [] };
+
+  if (op.kind === 'op' && op.value === '=') {
+    if (tokens.length !== 3) return { valid: false, projects: [] };
+    const key = resolveProjectIdentifier(tokens[2], catalog);
+    return key ? { valid: true, projects: [key] } : { valid: false, projects: [] };
+  }
+
+  if (isKeyword(op, 'IN')) {
+    if (tokens[2]?.kind !== 'lparen' || tokens[tokens.length - 1]?.kind !== 'rparen') {
+      return { valid: false, projects: [] };
+    }
+    const keys: string[] = [];
+    for (let i = 3; i < tokens.length - 1; i++) {
+      const item = tokens[i];
+      if (item.kind === 'comma') continue;
+      const key = resolveProjectIdentifier(item, catalog);
+      if (!key) return { valid: false, projects: [] };
+      if (!keys.includes(key)) keys.push(key);
+    }
+    return keys.length > 0 ? { valid: true, projects: keys } : { valid: false, projects: [] };
+  }
+
+  return { valid: false, projects: [] };
 }
 
 /**
- * Conservative lexical extractor for unambiguous positive project conditions in JQL.
- * Skips quoted strings and trailing ORDER BY; returns [] when negation, OR ambiguity,
- * or an unrecognized project expression makes the project scope uncertain.
+ * Lexical extractor for unambiguous positive project conditions in JQL.
+ * Skips quoted strings and trailing ORDER BY; supports `project = X`, `project in (A, B)`,
+ * pure multi-project `OR` disjunctions (`project = A OR project = B`), parenthesized groups,
+ * and optional catalog-backed project name / numeric ID resolution; returns [] when negation,
+ * ambiguous `OR` branches, or unrecognized project expressions make the scope uncertain.
  */
-export function extractProjectsFromJql(jql: string): string[] {
+export function extractProjectsFromJql(
+  jql: string,
+  catalog?: readonly ProjectDto[],
+): string[] {
   const { condition } = splitTrailingOrderBy(jql);
   if (!condition) return [];
   const tokens = tokenizeJqlCondition(condition);
-  // Top-level OR makes the whole query's project scope ambiguous
-  if (hasKeywordAtDepthZero(tokens, 'OR')) return [];
-  const found: string[] = [];
-  return analyzeProjectAtoms(tokens, found) ? found : [];
+  const res = evaluateProjectExpr(tokens, catalog);
+  return res.valid ? res.projects : [];
 }
 
 /**

@@ -86,7 +86,7 @@ describe('shared panel context resolver (Task 1.1)', () => {
       isJql: false,
       projects: [{ key: 'EAP', name: '企业应用平台' }],
       keyBadge: 'EAP',
-      keyBadgeTooltip: 'EAP · 企业应用平台',
+      keyBadgeTooltip: 'EAP',
     });
 
     const singleJql = resolvePanelContext({ jql: JQL_SINGLE }, CATALOG);
@@ -110,7 +110,7 @@ describe('shared panel context resolver (Task 1.1)', () => {
         { key: 'QA', name: '质量保障' },
       ],
       keyBadge: 'EAP +2',
-      keyBadgeTooltip: 'EAP · 企业应用平台、OPS · 运维中心、QA · 质量保障',
+      keyBadgeTooltip: 'EAP、OPS、QA',
     });
 
     const noneJql = resolvePanelContext({ jql: 'status != Done' }, CATALOG);
@@ -161,7 +161,8 @@ describe('shared panel context resolver (Task 1.1)', () => {
     expect(formatContextKeyBadge([{ key: 'EAP', name: '企业应用平台' }])).toBe('EAP');
     expect(formatContextKeyBadge(CATALOG)).toBe('EAP +2');
     expect(formatContextKeyTooltip([])).toBeUndefined();
-    expect(formatContextKeyTooltip(CATALOG)).toContain('OPS · 运维中心');
+    expect(formatContextKeyTooltip(CATALOG)).toBe('EAP、OPS、QA');
+    expect(formatContextKeyTooltip(CATALOG)).not.toContain('运维中心');
 
     const css = readSrc('jira.module.css');
     expect(CONTEXT_NAME_MAX_WIDTH).toBe('10em');
@@ -170,8 +171,14 @@ describe('shared panel context resolver (Task 1.1)', () => {
     expect(nameRule).toMatch(/overflow:\s*hidden/);
     expect(nameRule).toMatch(/text-overflow:\s*ellipsis/);
     expect(nameRule).toMatch(/white-space:\s*nowrap/);
-    // Light & dark tokens for header context, badges, tab bar and refresh button
-    for (const token of ['--jira-context-name', '--jira-context-badge-bg', '--jira-tabbar-bg', '--jira-refresh-bg']) {
+    // Light & dark tokens for header context, divider, badges, tab bar and refresh button
+    for (const token of [
+      '--jira-header-divider',
+      '--jira-context-name',
+      '--jira-context-badge-bg',
+      '--jira-tabbar-bg',
+      '--jira-refresh-bg',
+    ]) {
       expect(css.match(new RegExp(`${token}:`, 'g'))?.length).toBeGreaterThanOrEqual(2);
     }
   });
@@ -182,13 +189,19 @@ describe('two-row header & tab bar rendering (Tasks 1.2, 2.1, 2.3)', () => {
     const single = renderHeader({ projectKey: 'EAP' });
     expect(single).toContain('data-dsh-jira-panel-header=""');
     expect(single).toContain('Jira 面板');
+    expect(single).toContain('<span class="jira_headerDivider" aria-hidden="true"></span>');
+    expect(single.indexOf('jira_headerDivider')).toBeGreaterThan(single.indexOf('Jira 面板'));
+    expect(single.indexOf('data-dsh-jira-panel-context-name=""')).toBeGreaterThan(
+      single.indexOf('jira_headerDivider'),
+    );
     expect(single).toContain('data-dsh-jira-panel-context-name=""');
     expect(single).toContain('企业应用平台');
     expect(single).toContain('data-dsh-jira-panel-context-key=""');
     expect(single).toContain('>EAP<');
     expect(single).not.toContain('data-dsh-jira-panel-context-jql=""');
     expect(single).toContain('data-dsh-jira-panel-edit-binding=""');
-    expect(single).toContain('修改绑定');
+    expect(single).toContain('aria-label="修改绑定"');
+    expect(single).not.toContain('>修改绑定<');
     expect(single).toContain('data-dsh-jira-panel-open-jira=""');
     expect(single).toContain('data-dsh-jira-panel-gear=""');
     expect(single).not.toContain('role="tablist"');
@@ -205,6 +218,15 @@ describe('two-row header & tab bar rendering (Tasks 1.2, 2.1, 2.3)', () => {
     expect(multi).toContain('EAP +2');
     expect(multi).toContain('data-dsh-jira-panel-context-jql=""');
 
+    const multiOr = renderHeader({ jql: '(project = EAP OR project = OPS) AND status != Done' });
+    expect(multiOr).toContain('data-mode="multiple"');
+    expect(multiOr).toContain('EAP +1');
+    expect(multiOr).toContain('data-dsh-jira-panel-context-jql=""');
+
+    const multiNamed = renderHeader({ jql: 'project in ("企业应用平台", "运维中心")' });
+    expect(multiNamed).toContain('data-mode="multiple"');
+    expect(multiNamed).toContain('EAP +1');
+
     const none = renderHeader({ jql: 'status != Done' });
     expect(none).toContain('data-mode="none"');
     expect(none).toContain('全部项目');
@@ -215,7 +237,7 @@ describe('two-row header & tab bar rendering (Tasks 1.2, 2.1, 2.3)', () => {
     expect(custom).toContain('非常长的跨项目自定义备注名称超过十个汉字');
   });
 
-  it('renders independent second-row TabBar with fixed right-aligned refresh button', () => {
+  it('renders independent second-row TabBar with pure-icon filter (left) and refresh (right)', () => {
     const bar = renderToStaticMarkup(
       createElement(PanelTabBar, {
         activeTabId: 'releases',
@@ -235,8 +257,26 @@ describe('two-row header & tab bar rendering (Tasks 1.2, 2.1, 2.3)', () => {
     expect(bar).toContain('aria-selected="true"');
     expect(bar).toContain('data-dsh-jira-panel-refresh=""');
     expect(bar).toContain('aria-label="刷新"');
-    expect(bar).toContain('>刷新<');
+    expect(bar).not.toContain('>刷新<');
+    expect(bar).not.toContain('data-dsh-jira-panel-filter-toggle=""');
     expect(bar).not.toContain('data-dsh-jira-panel-header=""');
+
+    // When Issues tab lifts its filter toggle, filter icon sits left of refresh in the same row
+    const withFilter = renderToStaticMarkup(
+      createElement(PanelTabBar, {
+        activeTabId: 'issues',
+        loading: false,
+        filterToggle: { collapsed: true, activeCount: 2, onToggle: () => {} },
+        onActivateTab: () => {},
+        onRefresh: () => {},
+      }),
+    );
+    const filterIdx = withFilter.indexOf('data-dsh-jira-panel-filter-toggle=""');
+    const refreshIdx = withFilter.indexOf('data-dsh-jira-panel-refresh=""');
+    expect(filterIdx).toBeGreaterThan(-1);
+    expect(refreshIdx).toBeGreaterThan(filterIdx);
+    expect(withFilter).toContain('jira_filterCountBadge');
+    expect(withFilter).toContain('>2<');
 
     const busy = renderToStaticMarkup(
       createElement(PanelTabBar, {
@@ -248,6 +288,12 @@ describe('two-row header & tab bar rendering (Tasks 1.2, 2.1, 2.3)', () => {
     );
     expect(busy).toContain('disabled=""');
     expect(busy).toContain('jira_iconBtnBusy');
+
+    // Active tab seamlessly fuses with content surface via -1px strip overlap & matching bottom border
+    const css = readSrc('jira.module.css');
+    expect(css).toMatch(/\.jira_tabStrip\s*\{[^}]*margin-bottom:\s*-1px/);
+    expect(css).toMatch(/border-color:\s*var\(--jira-tabbar-border\)\s+var\(--jira-tabbar-border\)\s+var\(--jira-tabbar-active-bg\)/);
+    expect(css).toMatch(/\.jira_tabBtnActive::before[\s\S]*?border-top:\s*2px solid var\(--jira-tabbar-active-bar\)/);
   });
 
   it('removes duplicated sub-headers and built-in refresh buttons from all three tabs', () => {
@@ -263,8 +309,13 @@ describe('two-row header & tab bar rendering (Tasks 1.2, 2.1, 2.3)', () => {
     expect(issuesSrc).not.toContain('InlineBindingForm');
     expect(issuesSrc).not.toContain('JiraModalDialog');
     expect(issuesTabSrc).not.toContain('renderHeader');
+    expect(issuesTabSrc).toContain('liftFilterToggleToTabBar');
 
     expect(releasesSrc).not.toContain('jira_releaseHeader');
+    expect(releasesSrc).not.toContain('jira_releaseProgress');
+    expect(releasesSrc).not.toContain('正在加载版本计数');
+    expect(releasesSrc).not.toContain('正在加载计数');
+    expect(releasesSrc).toContain('JiraPanelLoadingOverlay');
     expect(releasesSrc).not.toContain('aria-label="刷新版本"');
     expect(releasesSrc).not.toContain('来自 JQL 项目');
     expect(releasesSrc).toContain('jira_releaseSubHeader');
@@ -425,7 +476,7 @@ describe('releases tab multi-project & no-project adaptation (Task 3.1)', () => 
     expect(unbound).toContain('data-dsh-jira-panel-inline-binding=""');
 
     const src = stripComments(readSrc('panel/releasesTab.tsx'));
-    expect(src).toContain('if (!workspaceId || !binding || !activeProjectKey || resolution.kind === \'degraded\')');
+    expect(src).toContain('if (!workspaceId || !curBinding || !activeProjectKey || resolution.kind === \'degraded\')');
     expect(src).toContain('saveBinding(workspaceId');
     expect(src).toContain('<InlineBindingForm');
     // Read-only (C-14): no issue write operations in panel client

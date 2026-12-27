@@ -33,7 +33,7 @@ Defines how the dsh shell attaches to the host runtime, including sidebar entry 
 - **THEN** host 注销已注册的 14 个 core 工具与 3 个绑定工具，不残留同名工具
 
 ### Requirement: 快捷键
-系统 SHALL 提供语义键 `K` 的快捷键（桌面 `primary+K`、Web `primary+alt+K`）打开或聚焦本面板，且标识与快捷键 MUST 与已安装插件隔离（C-11）。
+系统 SHALL 提供语义键 `K` 的快捷键（桌面与 Web 统一为 `primary+alt+K`，Windows/Linux 为 `Ctrl+Alt+K`、macOS 为 `Cmd+Alt+K`）打开或聚焦本面板，且标识与快捷键 MUST 与已安装插件隔离（C-11）。
 
 #### Scenario: 触发快捷键
 - **WHEN** 用户按下面板快捷键

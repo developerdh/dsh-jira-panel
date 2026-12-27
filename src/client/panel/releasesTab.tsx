@@ -14,7 +14,12 @@ import {
 } from '../api.js';
 import { extractProjectsFromJql, prependProjectToJql } from '../filterJql.js';
 import { formatDateTime } from '../formatters.js';
-import { JiraSelect, JiraTooltip, type JiraSelectOption } from '../ui/primitives.js';
+import {
+  JiraPanelLoadingOverlay,
+  JiraSelect,
+  JiraTooltip,
+  type JiraSelectOption,
+} from '../ui/primitives.js';
 import { InlineBindingForm } from './inlineBindingForm.js';
 import { IssueListView } from './issueListView.js';
 import { createRequestChannel } from './requestGuard.js';
@@ -36,12 +41,15 @@ export interface ReleaseProjectResolution {
 }
 
 /** Resolves candidate project keys from the workspace binding (C-05/C-10). */
-export function resolveReleaseProjects(binding: WorkspaceBinding | null): ReleaseProjectResolution {
+export function resolveReleaseProjects(
+  binding: WorkspaceBinding | null,
+  catalog: readonly ProjectDto[] = [],
+): ReleaseProjectResolution {
   if (!binding) return { kind: 'degraded', projects: [] };
   if (binding.projectKey) {
     return { kind: 'project', projects: [binding.projectKey] };
   }
-  const projects = binding.jql ? extractProjectsFromJql(binding.jql) : [];
+  const projects = binding.jql ? extractProjectsFromJql(binding.jql, catalog) : [];
   if (projects.length === 1) return { kind: 'single-jql', projects };
   if (projects.length > 1) return { kind: 'multi-jql', projects };
   return { kind: 'degraded', projects: [] };
@@ -85,6 +93,7 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
     workspaceName,
     sessionId,
     binding,
+    projectCatalog,
     connectionName,
     connectionBaseUrl,
     visible,
@@ -97,7 +106,10 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
     onLoadingChange,
   } = queryCtx;
 
-  const resolution = useMemo(() => resolveReleaseProjects(binding), [binding]);
+  const resolution = useMemo(
+    () => resolveReleaseProjects(binding, projectCatalog),
+    [binding, projectCatalog],
+  );
   const bindingKey = useMemo(() => (binding ? JSON.stringify(binding) : ''), [binding]);
 
   const [statusFilter, setStatusFilter] = useState<ReleaseStatus>('unreleased');
@@ -106,7 +118,6 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
   );
   const [versions, setVersions] = useState<ProjectVersion[]>([]);
   const [counts, setCounts] = useState<Record<string, VersionIssueCounts>>({});
-  const [countsDone, setCountsDone] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [drill, setDrill] = useState<DrillState | null>(null);
@@ -127,15 +138,18 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
   const l1ScrollTopRef = useRef(0);
   const lastProbeSignalRef = useRef(probeSignal);
   const lastTabRefreshSignalRef = useRef(tabRefreshSignal);
+  const bindingRef = useRef(binding);
+  bindingRef.current = binding;
 
   const activeProjectKey = resolveSelectedReleaseProject(
     selectedProject,
     resolution.projects,
   );
 
-  // Reset project selection & drill on binding/workspace change
+  // Reset project selection, counts & drill on binding/workspace change
   useEffect(() => {
     setSelectedProject(resolution.projects[0] ?? null);
+    setCounts({});
     setDrill(null);
     setSupplementOpen(false);
     setSwitchToProjectOpen(false);
@@ -147,6 +161,11 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
     countsChannelRef.current.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceId, sessionId, bindingKey, connectionName]);
+
+  // Clear counts only when switching active project (never during in-place refresh)
+  useEffect(() => {
+    setCounts({});
+  }, [activeProjectKey]);
 
   // Auto-reset the target project when the parsed project list changes
   useEffect(() => {
@@ -185,10 +204,10 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
   const loadVersions = useCallback(
     async (opts?: { silent?: boolean }) => {
       // C-05: no workspace / no binding / no resolved project -> no query
-      if (!workspaceId || !binding || !activeProjectKey || resolution.kind === 'degraded') {
+      const curBinding = bindingRef.current;
+      if (!workspaceId || !curBinding || !activeProjectKey || resolution.kind === 'degraded') {
         setVersions([]);
         setCounts({});
-        setCountsDone(0);
         setLoading(false);
         setError(null);
         return;
@@ -204,11 +223,8 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
         const list = await listVersions(activeProjectKey, statusFilter, connectionName, signal);
         if (!versionsChannelRef.current.isCurrent(seq)) return;
         setVersions(list);
-        setCounts({});
-        setCountsDone(0);
         if (silent) setError(null);
         if (list.length === 0) {
-          setLoading(false);
           return;
         }
 
@@ -218,16 +234,22 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
           (versionId, sig) => fetchVersionCounts(versionId, connectionName, sig),
           {
             signal: countSignal,
-            onProgress: (done) => {
-              if (versionsChannelRef.current.isCurrent(seq)) setCountsDone(done);
+            onItem: (versionId, count) => {
+              if (
+                versionsChannelRef.current.isCurrent(seq) &&
+                countsChannelRef.current.isCurrent(countSeq)
+              ) {
+                setCounts((prev) => ({ ...prev, [versionId]: count }));
+              }
             },
           },
         );
         if (!versionsChannelRef.current.isCurrent(seq) || !countsChannelRef.current.isCurrent(countSeq)) {
           return;
         }
-        setCounts(result.counts);
-        setCountsDone(list.length);
+        if (Object.keys(result.counts).length > 0) {
+          setCounts((prev) => ({ ...prev, ...result.counts }));
+        }
       } catch (err) {
         if (!versionsChannelRef.current.isCurrent(seq)) return;
         if (err instanceof Error && err.name === 'AbortError') return;
@@ -236,7 +258,7 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
         if (versionsChannelRef.current.isCurrent(seq)) setLoading(false);
       }
     },
-    [workspaceId, binding, activeProjectKey, resolution.kind, statusFilter, connectionName, bindingKey],
+    [workspaceId, bindingKey, activeProjectKey, resolution.kind, statusFilter, connectionName],
   );
 
   useEffect(() => {
@@ -332,6 +354,12 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
       setSupplementBusy(false);
     }
   };
+
+  // Memoize L2 version scope so parent re-renders never trigger spurious non-silent IssueListView reloads
+  const drillScope = useMemo<WorkspaceBinding | null>(
+    () => (drill ? { jql: buildVersionIssueJql(drill.projectKey, drill.version.id) } : null),
+    [drill?.projectKey, drill?.version.id],
+  );
 
   // Unbound / no workspace (C-05)
   if (!workspaceId || !binding) {
@@ -509,20 +537,14 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
           </div>
         </div>
 
-        {loading && countsDone < versions.length && versions.length > 0 && (
-          <div className="jira_releaseProgress" role="status">
-            正在加载版本计数（{countsDone}/{versions.length}）
-          </div>
-        )}
-
-        <div
-          className="jira_contentStage"
-          ref={l1ScrollRef}
-          onScroll={(e) => {
-            l1ScrollTopRef.current = e.currentTarget.scrollTop;
-          }}
-        >
-          <div className="jira_releaseScroll">
+        <div className="jira_contentStage">
+          <div
+            className="jira_releaseScroll"
+            ref={l1ScrollRef}
+            onScroll={(e) => {
+              l1ScrollTopRef.current = e.currentTarget.scrollTop;
+            }}
+          >
             {error && (
               <div className="jira_errorBanner">
                 <span>{error}</span>
@@ -578,40 +600,42 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
                           <div className="jira_versionDesc">{version.description}</div>
                         </JiraTooltip>
                       )}
-                      <div className="jira_versionCounts">
-                        {c ? (
-                          <>
-                            <div className="jira_versionProgress" aria-hidden="true">
-                              <div
-                                className="jira_versionProgressFill"
-                                style={{ width: `${pct}%` }}
-                              />
-                            </div>
-                            <div className="jira_versionCountRow">
-                              <span className="jira_st-ok">已解决 {resolved}</span>
-                              <span className="jira_muted">未解决 {unresolved}</span>
-                              <span className="jira_muted">共 {c.issuesFixedCount} 条</span>
-                            </div>
-                          </>
-                        ) : (
-                          <span className="jira_muted">正在加载计数…</span>
-                        )}
-                      </div>
+                      {c && (
+                        <div className="jira_versionCounts">
+                          <div className="jira_versionProgress" aria-hidden="true">
+                            <div
+                              className="jira_versionProgressFill"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                          <div className="jira_versionCountRow">
+                            <span className="jira_st-ok">已解决 {resolved}</span>
+                            <span className="jira_muted">未解决 {unresolved}</span>
+                            <span className="jira_muted">共 {c.issuesFixedCount} 条</span>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
               </div>
             )}
           </div>
+
+          {loading && (
+            <JiraPanelLoadingOverlay
+              label={versions.length > 0 ? '正在刷新版本…' : '正在加载版本…'}
+            />
+          )}
         </div>
       </div>
 
       {/* L2: version-scoped Issue list (keeps IssueListView mounted for L3 detail + return state) */}
-      {drill !== null && (
+      {drill !== null && drillScope !== null && (
         <div className="jira_releaseL2" data-dsh-jira-panel-version-detail="">
           <IssueListView
             queryCtx={queryCtx}
-            scope={{ jql: buildVersionIssueJql(drill.projectKey, drill.version.id) }}
+            scope={drillScope}
             initialFilterCollapsed
             statusesProjectKey={drill.projectKey}
             emptyText="该版本下暂无符合筛选条件的 Issue。"

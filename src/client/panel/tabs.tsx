@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { WorkspaceBinding } from '../api.js';
+import type { ProjectDto, WorkspaceBinding } from '../api.js';
 import { isSafeHttpUrl } from '../wikiRenderer.js';
 import { extractProjectsFromJql } from '../filterJql.js';
 import { ActivityTab } from './activityTab.js';
@@ -7,11 +7,18 @@ import { IssuesTab } from './issuesTab.js';
 import { ReleasesTab } from './releasesTab.js';
 import type { PanelTabId, TabSubContext } from './tabKeepAlive.js';
 
+export interface TabFilterToggleState {
+  collapsed: boolean;
+  activeCount: number;
+  onToggle: () => void;
+}
+
 export interface PanelQueryContext {
   workspaceId: string | null;
   workspaceName: string | null;
   sessionId?: string;
   binding: WorkspaceBinding | null;
+  projectCatalog?: readonly ProjectDto[];
   connectionName?: string;
   connectionBaseUrl?: string;
   visible: boolean;
@@ -27,6 +34,8 @@ export interface PanelQueryContext {
   onBindingChanged: (nextBinding: WorkspaceBinding | null) => void;
   onSubContextChange?: (subContext: TabSubContext | undefined) => void;
   onLoadingChange?: (loading: boolean) => void;
+  /** Optional callback for a tab (e.g. Issues) to publish its filter toggle button into Row 2 TabBar. */
+  onFilterToggleStateChange?: (state: TabFilterToggleState | null) => void;
 }
 
 export interface TabExternalLink {

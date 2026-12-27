@@ -23,7 +23,7 @@
 | 层次 | 验证内容 |
 |---|---|
 | 宿主前置实测 | 按「宿主实测前置任务」核对槽位/工具注册/凭据/工作区解析/刷新通知/快捷键，结果落 `docs/reference-facts.md` |
-| 入口安装 | 插件装入目标 dsh profile 后，侧栏页签、全局入口图标、开始页卡片与快捷键 `K`（桌面 `primary+K` / Web `primary+alt+K`）可用；槽位不可用时该入口不注册并记录 `warn`，其它入口不受影响 |
+| 入口安装 | 插件装入目标 dsh profile 后，侧栏页签、全局入口图标、开始页卡片与快捷键 `K`（桌面与 Web 统一 `primary+alt+K`）可用；槽位不可用时该入口不注册并记录 `warn`，其它入口不受影响 |
 | core 工具注册 | host 将 17 个 core 工具与 3 个绑定工具注册进 dsh 运行时且不重名；工具定义与随包 `core-contract.md` 一致；插件停用/重载后注销无残留 |
 | 配置面 | 设置页、插件管理页、面板齿轮三入口同源；连接与凭据引用保存正确（`settings.update` 不含 `workspaceBindings`）；空 `connections` 允许 `defaultConnection` 为空；绑定仅经 `bindings.update` 合并且写入串行化；`deploymentMode?` 预留不暴露 |
 | 路由与会话 | 现有 18 条配置/元数据/显式查询路由均无需 `sessionId`（设置页可直接调 `project.list`/`myself`）；仅需要解析当前工作区的路由必填 POST body 顶层 `sessionId` 并由 host 校验存在；路由 `sessionId` 与 `Mcp-Session-Id` 不混用 |

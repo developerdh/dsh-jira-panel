@@ -22,7 +22,7 @@ dsh 插件壳仅依赖 `@jira-bridge/core`，负责 dsh 运行时接入、工作
 | `main` + `sidebar.panellist` | 全局侧栏入口图标与 `PanelLauncher` | 全局侧栏入口组任一槽位未就绪即记录 `warn` 并跳过注册，不阻塞右侧栏入口组 |
 | `settings.section`（id=`dsh-jira-panel`） | 设置页分区，注入 `api = ctx.remote.credentials` | 槽位未就绪记录 `warn` 并跳过该入口注册 |
 | `plugins.bundle.config` / `plugins.row.config` | 插件管理页配置入口，与设置页同源 `SettingsCard` | 各自槽位未就绪记录 `warn` 并跳过注册 |
-| 快捷键 | 命令 `jira.panel`，语义键 `K`：桌面 `primary+K`、Web `primary+alt+K`，与已装插件隔离 | — |
+| 快捷键 | 命令 `jira.panel`，语义键 `K`：桌面与 Web 统一 `primary+alt+K`（`Ctrl+Alt+K` / macOS `Cmd+Alt+K`），与已装插件隔离 | — |
 
 - 槽位注册不等待、不重试：可用即注册，不可用记录 `warn` 并放弃该入口注册，不抛未捕获异常、不影响其它入口。已核实的宿主槽位 API 签名见 `docs/reference-facts.md`。
 - 面板头部齿轮打开覆盖层，复用同一 `SettingsCard`；顶栏「修改绑定」打开 `InlineBindingForm` 弹窗，写入仍统一经 `bindings.update`（C-10），保存后立即更新本地 `binding` 并通过 `contextKey` 重置与 `refreshSignal` 通知各视图，取消不写回。
@@ -46,11 +46,11 @@ type WorkspaceBindingMap = Record<string, WorkspaceBinding>;  // workspaceId -> 
 
 - 面板内页签：本壳在右侧栏面板里自建紧凑页签条（横向排列、选中态下划线/胶囊），不采用铺满整行的多 tab 布局；这不是宿主槽位。
 - tab 列表为轻量结构，每项自带 `id`/`label`/`render` 与可选 `resolveExternalUrl`，共享 `PanelQueryContext`（当前工作区、绑定 scope、连接、刷新令牌、`isActive`、`probeSignal` 与子上下文上报）。固定顺序注册 `issues`（Issues）→ `releases`（发布版本）→ `activity`（活动日志）三页签：`panelHost` 维护 `mountedTabs`，首次激活时懒挂载、切页通过显隐保活不卸载；`isActive` 为 false 时暂停定时轮询；切回已挂载页签且距上次隐藏达到 `refreshIntervalMs` 时递增 `probeSignal` 触发一次静默后台探测；工作区/绑定/连接变更时通过 `resetKey` 全量重置并回收内存状态。
-- 面板头部采用两行结构：第 1 行承载共享项目上下文（`single` / `multiple` / `none` 三态、`customLabel` 优先、`10em` 截断与全称 Tooltip、KEY / `[首KEY +N]` 聚合胶囊与 `[JQL]` 胶囊）及「修改绑定」/外部打开/设置全局操作；第 2 行为独立标签栏与最右侧固定「刷新」按钮。各标签内部不再重复渲染同名子标题、上下文胶囊或内置刷新按钮。
+- 面板头部采用两行结构：第 1 行承载共享项目上下文（`single` / `multiple` / `none` 三态、`customLabel` 优先、`10em` 截断与全称 Tooltip、KEY / `[首KEY +N]` 聚合胶囊与 `[JQL]` 胶囊）及纯图标「修改绑定」/外部打开/设置全局操作；第 2 行为独立标签栏（选中标签与下方内容区同底无缝衔接）与最右侧纯图标操作区（`Issues` 列表态筛选图标位于「刷新」左侧，其余视图仅展示「刷新」）。各标签内部不再重复渲染同名子标题、上下文胶囊或内置刷新按钮。
 - 刷新令牌按 `activeTab` 隔离（`refreshVersionByTab` + `loadingByTab`），第 2 行刷新按钮仅递增当前激活标签的 `tabRefreshSignal` 并展示其 loading 态；全局 `refreshSignal`（AI 写、绑定成功、设置关闭）继续供非活动标签使用，活动日志仍刻意忽略全局 `refreshSignal`。
-- `IssueListView` 为 `issues` 与 `releases` L2 共用的只读列表组件：支持自定义基础 scope、`fixVersions` 系统字段徽章、筛选栏初始展开/折叠与右上角筛选图标 + 生效条件数徽标、分页及只读 `IssueDetailView` 钻取。
-- `releases` 页签：强单项目视图，L1 版本列表（默认「未发布」，有限并发 4 拉取 `version.counts`）与状态筛选同处筛选条，多项目上下文在筛选条左侧提供目标项目 `<select>`（默认首项，列表变化自动重置）；无项目/未绑定态展示指向顶栏「修改绑定」的空态引导及经 `bindings.update` 的直接入口且不发起查询；L2 版本下 Issue 列表（`project = "<KEY>" AND fixVersion = <versionId>`，筛选栏默认折叠、纯图标返回 + 悬浮提示）、L3 只读详情；顶部外链随 L1/L2/L3 动态解析。
-- `activity` 页签：纯内存水位缓冲（`emittedIds`/`bufferEvents`/`watermark`/`nextStartAt`/`hasMore`），手动「加载更多」严格按时间降序发射 `>= watermark` 条目、本批不足 15 条时自动续拉最多 2 批、`hasMore === false` 时冲刷缓冲区；仅手动刷新、可见页签定时探测与切回超时探测拉取首页，不响应 AI 写工具 `refreshSignal`；顶部首批平滑合并，已下滚或翻批时浮出「有 N 条新活动，点击刷新」提示条；副标题右侧不显示探测间隔文案。
+- `IssueListView` 为 `issues` 与 `releases` L2 共用的只读列表组件：支持自定义基础 scope、`fixVersions` 系统字段徽章、筛选栏初始展开/折叠（Issues 列表将筛选图标提升至第 2 行标签栏右侧，Releases L2 在版本子头右上角展示并带生效条件数徽标）、分页及只读 `IssueDetailView` 钻取；定时轮询静默更新列表与计数，不触发加载遮罩或闪烁。
+- `releases` 页签：强单项目视图，L1 版本列表（默认「未发布」，有限并发 4 在后台静默拉取并就地无感更新 `version.counts`，不展示版本计数进度条或单卡加载中闪烁）与状态筛选同处筛选条，多项目上下文在筛选条左侧提供目标项目 `<select>`（默认首项，列表变化自动重置）；无项目/未绑定态展示指向顶栏「修改绑定」的空态引导及经 `bindings.update` 的直接入口且不发起查询；L2 版本下 Issue 列表（`project = "<KEY>" AND fixVersion = <versionId>`，筛选栏默认折叠、纯图标返回 + 悬浮提示）、L3 只读详情；顶部外链随 L1/L2/L3 动态解析。
+- `activity` 页签：纯内存水位缓冲（`emittedIds`/`bufferEvents`/`watermark`/`nextStartAt`/`hasMore`），手动「加载更多」严格按时间降序发射 `>= watermark` 条目、本批不足 15 条时自动续拉最多 2 批、`hasMore === false` 时冲刷缓冲区；仅手动刷新、可见页签定时探测与切回超时探测拉取首页，不响应 AI 写工具 `refreshSignal`；顶部首批平滑合并，已下滚或翻批时浮出「有 N 条新活动，点击刷新」提示条；副标题仅展示带本地计数的筛选胶囊（右侧不显示探测间隔文案），时间线卡片保留原型空心圆点与竖向轴线，卡片内部采用行内头像头行、全宽 Issue 引用条、字段变更 diff 胶囊与可展开评论引用块以兼顾窄屏空间。
 - 列表与详情的 loading/error/empty 与刷新统一封装，避免重复实现。
 - `issues` tab：
   - 顶部共享上下文与刷新已提升至两行头部，内容区直接以筛选条起始。

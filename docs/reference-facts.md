@@ -121,7 +121,7 @@
 ## 5. 快捷键
 
 - 通过可选服务嵌套注入 `ctx.inject(['shortcuts'], (scope) => ...)` 注册命令 `id: 'jira.panel'`。
-- 默认键位：`desktop:macos` / `desktop:windows` / `desktop:linux` 绑定 `{ code: 'KeyK', modifiers: ['primary'] }`，`web:windows` 绑定 `{ code: 'KeyK', modifiers: ['primary', 'alt'] }`（语义键 `K`，用户已确认不冲突）。
+- 默认键位：`desktop:macos` / `desktop:windows` / `desktop:linux` / `web:windows` 统一绑定 `{ code: 'KeyK', modifiers: ['primary', 'alt'] }`（Windows/Linux `Ctrl+Alt+K`，macOS `Cmd+Alt+K`，避免与系统 `Ctrl+K` 冲突；`web:macos` / `web:linux` 按宿主 Web 白名单约束不设默认）。
 - 激活路径：`sidebarRight.commandTarget(context.target)` → `sidebarRight.openTabFromTarget('dsh-jira-panel', target)`；服务缺失或注册失败记 `warn` 降级，不阻塞面板与开始页卡片。
 
 ---

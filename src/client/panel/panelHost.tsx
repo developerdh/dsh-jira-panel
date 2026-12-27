@@ -22,6 +22,7 @@ import {
   resolveTabExternalLink,
   type PanelQueryContext,
   type TabExternalLink,
+  type TabFilterToggleState,
 } from './tabs.js';
 import {
   nextMountedTabs,
@@ -66,6 +67,9 @@ export function PanelBody(props: PanelBodyProps) {
   const [refreshSignal, setRefreshSignal] = useState(0);
   const [refreshVersionByTab, setRefreshVersionByTab] = useState(createRefreshVersions);
   const [loadingByTab, setLoadingByTab] = useState(createLoadingByTab);
+  const [filterToggleByTab, setFilterToggleByTab] = useState<
+    Partial<Record<PanelTabId, TabFilterToggleState | null>>
+  >({});
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [bindingEditOpen, setBindingEditOpen] = useState(false);
 
@@ -275,6 +279,7 @@ export function PanelBody(props: PanelBodyProps) {
     setResetKey((k) => k + 1);
     setMountedTabs([activeTabId]);
     setTabSubContexts({});
+    setFilterToggleByTab({});
     hiddenAtRef.current = {};
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contextKey]);
@@ -332,11 +337,40 @@ export function PanelBody(props: PanelBodyProps) {
     return out;
   }, [handleLoadingChange]);
 
+  const handleFilterToggleChange = useCallback(
+    (tabId: PanelTabId, next: TabFilterToggleState | null) => {
+      setFilterToggleByTab((prev) => {
+        const cur = prev[tabId] ?? null;
+        if (cur === next) return prev;
+        if (
+          cur &&
+          next &&
+          cur.collapsed === next.collapsed &&
+          cur.activeCount === next.activeCount &&
+          cur.onToggle === next.onToggle
+        ) {
+          return prev;
+        }
+        return { ...prev, [tabId]: next };
+      });
+    },
+    [],
+  );
+
+  const filterToggleCallbacks = useMemo(() => {
+    const out = {} as Record<PanelTabId, (state: TabFilterToggleState | null) => void>;
+    for (const tab of PANEL_TABS) {
+      out[tab.id] = (state: TabFilterToggleState | null) => handleFilterToggleChange(tab.id, state);
+    }
+    return out;
+  }, [handleFilterToggleChange]);
+
   const queryCtxFor = (tabId: PanelTabId): PanelQueryContext => ({
     workspaceId,
     workspaceName,
     sessionId,
     binding,
+    projectCatalog,
     connectionName: activeConn?.name,
     connectionBaseUrl: activeConn?.url,
     visible: visible && !settingsOpen,
@@ -356,6 +390,7 @@ export function PanelBody(props: PanelBodyProps) {
       });
     },
     onLoadingChange: loadingCallbacks[tabId],
+    onFilterToggleStateChange: filterToggleCallbacks[tabId],
   });
 
   const activeTab = PANEL_TABS.find((t) => t.id === activeTabId) ?? PANEL_TABS[0];
@@ -372,6 +407,7 @@ export function PanelBody(props: PanelBodyProps) {
         externalLink={externalLink}
         sheetId={sheetId}
         settingsOpen={settingsOpen}
+        bindingEditOpen={bindingEditOpen}
         onEditBinding={() => setBindingEditOpen(true)}
         onToggleSettings={toggleSettings}
       />
@@ -379,6 +415,7 @@ export function PanelBody(props: PanelBodyProps) {
       <PanelTabBar
         activeTabId={activeTabId}
         loading={loadingByTab[activeTabId]}
+        filterToggle={filterToggleByTab[activeTabId] ?? null}
         onActivateTab={activateTab}
         onRefresh={refreshActiveTab}
       />

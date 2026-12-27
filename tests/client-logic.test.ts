@@ -224,11 +224,15 @@ describe('client race protection, write watcher, slots & boundary checks (Tasks 
       warnSpy.mockRestore();
     }
 
-    expect(SHORTCUT_DEFAULTS['desktop:windows']).toEqual({ code: 'KeyK', modifiers: ['primary'] });
+    expect(SHORTCUT_DEFAULTS['desktop:macos']).toEqual({ code: 'KeyK', modifiers: ['primary', 'alt'] });
+    expect(SHORTCUT_DEFAULTS['desktop:windows']).toEqual({ code: 'KeyK', modifiers: ['primary', 'alt'] });
+    expect(SHORTCUT_DEFAULTS['desktop:linux']).toEqual({ code: 'KeyK', modifiers: ['primary', 'alt'] });
     expect(SHORTCUT_DEFAULTS['web:windows']).toEqual({
       code: 'KeyK',
       modifiers: ['primary', 'alt'],
     });
+    expect(SHORTCUT_DEFAULTS['web:macos']).toBeUndefined();
+    expect(SHORTCUT_DEFAULTS['web:linux']).toBeUndefined();
     expect(pageModeOf({ view: 'summary' })).toBe('summary');
     expect(pageModeOf({ view: 'page', form: { state: { status: 'ready' } } })).toBe('native');
     expect(pageModeOf({ view: 'page', form: { state: { status: 'unavailable' } } })).toBe(

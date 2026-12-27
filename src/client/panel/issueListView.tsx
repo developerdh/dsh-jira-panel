@@ -91,6 +91,8 @@ export interface IssueListViewProps {
   initialFilterCollapsed?: boolean;
   showFilterToggle?: boolean;
   showRefreshButton?: boolean;
+  /** When true, lifts the filter toggle button to Row 2 TabBar (left of refresh) instead of rendering inside content. */
+  liftFilterToggleToTabBar?: boolean;
   statusesProjectKey?: string;
   emptyText?: string;
   showFixVersions?: boolean;
@@ -110,6 +112,7 @@ export function IssueListView(props: IssueListViewProps) {
     initialFilterCollapsed = false,
     showFilterToggle = true,
     showRefreshButton = false,
+    liftFilterToggleToTabBar = false,
     statusesProjectKey,
     emptyText,
     showFixVersions = true,
@@ -130,6 +133,7 @@ export function IssueListView(props: IssueListViewProps) {
     tabRefreshSignal = 0,
     probeSignal = 0,
     onLoadingChange,
+    onFilterToggleStateChange,
   } = queryCtx;
 
   const [page, setPage] = useState(1);
@@ -166,6 +170,10 @@ export function IssueListView(props: IssueListViewProps) {
 
   const bindingKey = useMemo(() => (binding ? JSON.stringify(binding) : ''), [binding]);
   const scopeKey = useMemo(() => JSON.stringify(scope), [scope]);
+  const bindingRef = useRef(binding);
+  bindingRef.current = binding;
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
 
   // Fetch filter dropdown metadata (statuses + issue types) for current scope
   useEffect(() => {
@@ -273,7 +281,9 @@ export function IssueListView(props: IssueListViewProps) {
       opts?: { silent?: boolean },
     ) => {
       // C-05: Unbound workspace MUST NOT query Jira
-      if (!workspaceId || !binding) {
+      const curBinding = bindingRef.current;
+      const curScope = scopeRef.current;
+      if (!workspaceId || !curBinding) {
         setListData(null);
         setListLoading(false);
         setListError(null);
@@ -287,7 +297,7 @@ export function IssueListView(props: IssueListViewProps) {
         setListError(null);
       }
       try {
-        const effectiveScope = composeFilteredScope(scope, targetFilter);
+        const effectiveScope = composeFilteredScope(curScope, targetFilter);
         const res = await searchIssues(
           {
             scope: effectiveScope,
@@ -314,7 +324,7 @@ export function IssueListView(props: IssueListViewProps) {
         }
       }
     },
-    [workspaceId, binding, scope, showFixVersions, connectionName, scopeKey],
+    [workspaceId, bindingKey, scopeKey, showFixVersions, connectionName],
   );
 
   const loadDetail = useCallback(
@@ -354,9 +364,9 @@ export function IssueListView(props: IssueListViewProps) {
   }, [page]);
 
   useEffect(() => {
-    if (!workspaceId || !binding) return;
+    if (!workspaceId || !bindingKey) return;
     void loadList(page, pageSize, filter);
-  }, [workspaceId, binding, bindingKey, page, pageSize, filterKey, loadList]);
+  }, [workspaceId, bindingKey, page, pageSize, filterKey, loadList]);
 
   // Periodic auto-polling ONLY when this tab is active, in list view, and no user load is active
   useEffect(() => {
@@ -473,6 +483,44 @@ export function IssueListView(props: IssueListViewProps) {
     scrollAccumRef.current = 0;
     setFilterCollapsed((v) => !v);
   };
+
+  const toggleFilterRef = useRef(handleToggleFilterManual);
+  toggleFilterRef.current = handleToggleFilterManual;
+  const stableToggleFilter = useCallback(() => {
+    toggleFilterRef.current();
+  }, []);
+
+  // Publish filter toggle control into Row 2 TabBar (left of refresh) when lifted
+  useEffect(() => {
+    if (!liftFilterToggleToTabBar || !onFilterToggleStateChange) return;
+    if (!workspaceId || !bindingKey || selectedKey !== null) {
+      onFilterToggleStateChange(null);
+      return;
+    }
+    onFilterToggleStateChange({
+      collapsed: filterCollapsed,
+      activeCount: activeFilterCount,
+      onToggle: stableToggleFilter,
+    });
+  }, [
+    liftFilterToggleToTabBar,
+    onFilterToggleStateChange,
+    workspaceId,
+    bindingKey,
+    selectedKey,
+    filterCollapsed,
+    activeFilterCount,
+    stableToggleFilter,
+  ]);
+
+  useEffect(
+    () => () => {
+      if (liftFilterToggleToTabBar) {
+        onFilterToggleStateChange?.(null);
+      }
+    },
+    [liftFilterToggleToTabBar, onFilterToggleStateChange],
+  );
 
   const handleOpenDetail = (key: string) => {
     setSelectedKey(key);
@@ -662,10 +710,10 @@ export function IssueListView(props: IssueListViewProps) {
             activeFilterCount,
             listLoading,
           })
-        : showFilterToggle || showRefreshButton
+        : (!liftFilterToggleToTabBar && showFilterToggle) || showRefreshButton
           ? (
             <div className="jira_bindingHeaderActions" data-dsh-jira-panel-list-actions="">
-              {showFilterToggle ? filterToggleButton : null}
+              {!liftFilterToggleToTabBar && showFilterToggle ? filterToggleButton : null}
               {showRefreshButton ? refreshButton : null}
             </div>
           )

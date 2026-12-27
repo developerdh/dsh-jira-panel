@@ -19,14 +19,21 @@ import {
 import { IssueDetailView } from './issueDetailView.js';
 import {
   ACTIVITY_FILTER_PILLS,
+  activityAvatarColor,
+  activityChangeTone,
   activityDateGroupLabel,
+  activityEventCategory,
   computeUnseenActivityIds,
+  countActivityByFilter,
   createActivityBufferState,
-  formatActivitySummary,
+  formatActivityActionText,
+  formatActivityDateHeader,
+  formatActivityRelativeTime,
   matchesActivityFilter,
   mergeActivityBatch,
   mergeActivityTopEvents,
   shouldAutoAdvance,
+  translateActivityFieldName,
   type ActivityBufferState,
   type ActivityFilterPill,
 } from './activityEngine.js';
@@ -62,6 +69,7 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
   const [error, setError] = useState<string | null>(null);
   const [pendingNewCount, setPendingNewCount] = useState(0);
   const [pill, setPill] = useState<ActivityFilterPill>('all');
+  const [expandedQuotes, setExpandedQuotes] = useState<ReadonlySet<string>>(() => new Set());
   const [myself, setMyself] = useState<UserDto | null>(null);
   const [detailKey, setDetailKey] = useState<string | null>(null);
   const [detailIssue, setDetailIssue] = useState<IssueDto | null>(null);
@@ -101,6 +109,7 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
     setError(null);
     setPendingNewCount(0);
     setPill('all');
+    setExpandedQuotes(new Set());
     setDetailKey(null);
     setDetailIssue(null);
     setDetailComments([]);
@@ -322,6 +331,15 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
     void loadInitial();
   };
 
+  const toggleQuote = (eventId: string) => {
+    setExpandedQuotes((prev) => {
+      const next = new Set(prev);
+      if (next.has(eventId)) next.delete(eventId);
+      else next.add(eventId);
+      return next;
+    });
+  };
+
   if (!workspaceId || !binding) {
     return (
       <div className="jira_emptyState" data-dsh-jira-panel-unbound="">
@@ -395,18 +413,19 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
     );
   }
 
+  const pillCounts = countActivityByFilter(buffer.emittedEvents, myself);
   const visibleEvents = buffer.emittedEvents.filter((ev) => matchesActivityFilter(ev, pill, myself));
-  const groups: Array<{ label: string; events: ActivityEvent[] }> = [];
+  const groups: Array<{ key: string; label: string; events: ActivityEvent[] }> = [];
   for (const ev of visibleEvents) {
-    const label = activityDateGroupLabel(ev.timestamp);
+    const key = activityDateGroupLabel(ev.timestamp);
     const last = groups[groups.length - 1];
-    if (last && last.label === label) last.events.push(ev);
-    else groups.push({ label, events: [ev] });
+    if (last && last.key === key) last.events.push(ev);
+    else groups.push({ key, label: formatActivityDateHeader(ev.timestamp), events: [ev] });
   }
 
   return (
     <div className="jira_activityTab" data-dsh-jira-panel-activity="">
-      {/* Subtitle: pill filters on the left, right side intentionally has NO polling interval text */}
+      {/* Subtitle: pill filters with local counts, right side intentionally has NO polling interval text */}
       <div className="jira_activitySubtitle" data-dsh-jira-panel-activity-filters="">
         <div className="jira_activityPills">
           {ACTIVITY_FILTER_PILLS.map((item) => (
@@ -421,7 +440,8 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
               aria-pressed={pill === item.value}
               onClick={() => setPill(item.value)}
             >
-              {item.label}
+              <span>{item.label}</span>
+              <span className="jira_pillCount">{pillCounts[item.value]}</span>
             </button>
           ))}
         </div>
@@ -461,30 +481,120 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
           ) : (
             <div className="jira_activityTimeline" data-dsh-jira-panel-timeline="">
               {groups.map((group) => (
-                <section key={group.label} className="jira_activityGroup">
-                  <div className="jira_activityDateLabel">{group.label}</div>
+                <section key={group.key} className="jira_activityGroup">
+                  <div className="jira_activityDateHeader">{group.label}</div>
                   <div className="jira_activityGroupItems">
-                    {group.events.map((ev) => (
-                      <button
-                        key={ev.id}
-                        type="button"
-                        className="jira_activityItem"
-                        data-dsh-jira-panel-activity-event={ev.id}
-                        onClick={() => handleOpenDetail(ev)}
-                      >
-                        <span className="jira_activityDot" aria-hidden="true" />
-                        <div className="jira_activityItemBody">
-                          <div className="jira_activityItemTop">
-                            <span className="jira_issueKey">{ev.issueKey}</span>
-                            <span className="jira_muted jira_mono jira_activityTime">
-                              {formatDateTime(ev.timestamp)}
+                    {group.events.map((ev) => {
+                      const cat = activityEventCategory(ev);
+                      const authorName = ev.author?.displayName ?? '未知用户';
+                      const authorInitial = Array.from(authorName.trim())[0] ?? '?';
+                      const actionText = formatActivityActionText(ev);
+                      const quoteText = ev.body?.trim() ?? '';
+                      const isLongQuote = quoteText.length > 80 || quoteText.includes('\n');
+                      const isExpanded = expandedQuotes.has(ev.id);
+
+                      return (
+                        <article
+                          key={ev.id}
+                          className="jira_actCard"
+                          data-dsh-jira-panel-activity-event={ev.id}
+                          onClick={() => handleOpenDetail(ev)}
+                        >
+                          <span
+                            className={`jira_actNodeDot jira_actNodeDot_${cat}`}
+                            aria-hidden="true"
+                          />
+                          <div className="jira_actTop">
+                            <span
+                              className="jira_actAvatar"
+                              style={{ background: activityAvatarColor(authorName) }}
+                              aria-hidden="true"
+                            >
+                              {authorInitial}
                             </span>
+                            <div className="jira_actSummaryLine">
+                              <span className="jira_actActor">{authorName}</span>
+                              <span>{actionText}</span>
+                            </div>
+                            <JiraTooltip content={formatDateTime(ev.timestamp)} side="bottom">
+                              <span className="jira_actTime">
+                                {formatActivityRelativeTime(ev.timestamp)}
+                              </span>
+                            </JiraTooltip>
                           </div>
-                          <div className="jira_activitySummary">{ev.issueSummary}</div>
-                          <div className="jira_activityDetail">{formatActivitySummary(ev)}</div>
-                        </div>
-                      </button>
-                    ))}
+
+                          <button
+                            type="button"
+                            className="jira_actIssueRef"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenDetail(ev);
+                            }}
+                          >
+                            <span
+                              className={`jira_actIssueDot jira_actIssueDot_${cat}`}
+                              aria-hidden="true"
+                            />
+                            <span className="jira_issueKey">{ev.issueKey}</span>
+                            <JiraTooltip
+                              content={ev.issueSummary}
+                              className="jira_tooltipAnchorFlex"
+                            >
+                              <span className="jira_actIssueTitle">{ev.issueSummary}</span>
+                            </JiraTooltip>
+                          </button>
+
+                          {ev.type === 'change' && ev.changes && ev.changes.length > 0 && (
+                            <div className="jira_changeChips">
+                              {ev.changes.map((c, idx) => {
+                                const tone = activityChangeTone(c.field, c.to);
+                                const toneClass = tone
+                                  ? `jira_changeTo jira_changeTo_${tone}`
+                                  : 'jira_changeTo';
+                                return (
+                                  <span key={`${c.field}-${idx}`} className="jira_changeChip">
+                                    <span className="jira_changeField">
+                                      {translateActivityFieldName(c.field)}
+                                    </span>
+                                    <span className="jira_changeFrom">{c.from || '无'}</span>
+                                    <span className="jira_changeArrow" aria-hidden="true">
+                                      →
+                                    </span>
+                                    <span className={toneClass}>{c.to || '无'}</span>
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {quoteText && (
+                            <>
+                              <div
+                                className={
+                                  isLongQuote && !isExpanded
+                                    ? 'jira_quoteBox jira_quoteBoxClamped'
+                                    : 'jira_quoteBox'
+                                }
+                              >
+                                {quoteText}
+                              </div>
+                              {isLongQuote && (
+                                <button
+                                  type="button"
+                                  className="jira_quoteExpandBtn"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    toggleQuote(ev.id);
+                                  }}
+                                >
+                                  {isExpanded ? '收起' : '展开全部'}
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </article>
+                      );
+                    })}
                   </div>
                 </section>
               ))}

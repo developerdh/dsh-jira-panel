@@ -1,3 +1,7 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { ActivityEvent, ActivityPage, IssueDto, VersionIssueCounts } from '../src/client/api.js';
 import {
@@ -16,14 +20,23 @@ import {
 } from '../src/client/panel/tabs.js';
 import { nextMountedTabs, shouldProbeOnActivate } from '../src/client/panel/tabKeepAlive.js';
 import {
+  activityAvatarColor,
+  activityChangeTone,
   activityDateGroupLabel,
+  activityEventCategory,
   computeUnseenActivityIds,
+  countActivityByFilter,
   createActivityBufferState,
+  formatActivityActionText,
+  formatActivityDateHeader,
+  formatActivityRelativeTime,
   matchesActivityFilter,
   mergeActivityBatch,
   mergeActivityTopEvents,
   shouldAutoAdvance,
+  translateActivityFieldName,
 } from '../src/client/panel/activityEngine.js';
+import { ActivityTab } from '../src/client/panel/activityTab.js';
 import {
   buildVersionIssueJql,
   fetchVersionCountsBounded,
@@ -62,24 +75,42 @@ function ev(id: string, timestamp: string, extra?: Partial<ActivityEvent>): Acti
 }
 
 describe('JQL lexical project extraction and prepending (Task 3.1)', () => {
-  it('extracts single and multiple positive projects while ignoring quotes and ORDER BY', () => {
+  it('extracts single and multiple positive projects (IN, OR disjunctions, parens, catalog names/IDs) while ignoring quotes and ORDER BY', () => {
     expect(extractProjectsFromJql('project = "EAP" AND status != Done ORDER BY updated DESC')).toEqual(['EAP']);
     expect(extractProjectsFromJql('project = EAP')).toEqual(['EAP']);
     expect(extractProjectsFromJql('project in (EAP, OPS) ORDER BY key DESC')).toEqual(['EAP', 'OPS']);
+    expect(extractProjectsFromJql('project = EAP OR project = OPS')).toEqual(['EAP', 'OPS']);
+    expect(extractProjectsFromJql('(project = EAP OR project = OPS) AND status = Open')).toEqual(['EAP', 'OPS']);
+    expect(
+      extractProjectsFromJql('(project = EAP AND status = Open) OR (project = OPS AND priority = High)'),
+    ).toEqual(['EAP', 'OPS']);
+    expect(
+      extractProjectsFromJql('(project in (EAP, OPS) AND status not in (Closed, Done))'),
+    ).toEqual(['EAP', 'OPS']);
     expect(
       extractProjectsFromJql('summary ~ "project = FAKE AND project in (X, Y)" AND project = "EAP"'),
     ).toEqual(['EAP']);
     expect(
       extractProjectsFromJql('project = "EAP" AND (status = Open OR status = "In Progress")'),
     ).toEqual(['EAP']);
+
+    const catalog = [
+      { id: '10001', key: 'EAP', name: '企业应用平台' },
+      { id: '10002', key: 'OPS', name: '运维中心' },
+    ];
+    expect(extractProjectsFromJql('project in ("企业应用平台", "运维中心")', catalog)).toEqual([
+      'EAP',
+      'OPS',
+    ]);
+    expect(extractProjectsFromJql('project in (10001, 10002)', catalog)).toEqual(['EAP', 'OPS']);
   });
 
-  it('rejects negation, OR ambiguity and unrecognized project expressions', () => {
+  it('rejects negation, ambiguous OR branches and unrecognized project expressions', () => {
     expect(extractProjectsFromJql('project != EAP')).toEqual([]);
     expect(extractProjectsFromJql('NOT project = EAP')).toEqual([]);
+    expect(extractProjectsFromJql('NOT (project = EAP OR project = OPS)')).toEqual([]);
     expect(extractProjectsFromJql('project not in (EAP, OPS)')).toEqual([]);
-    expect(extractProjectsFromJql('project = EAP OR project = OPS')).toEqual([]);
-    expect(extractProjectsFromJql('(project = EAP OR project = OPS) AND status = Open')).toEqual([]);
+    expect(extractProjectsFromJql('project = EAP OR assignee = currentUser()')).toEqual([]);
     expect(extractProjectsFromJql('project = EAP AND status = Open OR assignee = currentUser()')).toEqual([]);
     expect(extractProjectsFromJql('text ~ "urgent"')).toEqual([]);
     expect(extractProjectsFromJql('')).toEqual([]);
@@ -206,6 +237,7 @@ describe('JQL project tri-state and bounded version counts (Tasks 3.2, 3.3)', ()
     let active = 0;
     let maxActive = 0;
     const progress: number[] = [];
+    const seenItems: string[] = [];
     const fetcher = vi.fn(async (id: string): Promise<VersionIssueCounts> => {
       active++;
       maxActive = Math.max(active, maxActive);
@@ -221,10 +253,12 @@ describe('JQL project tri-state and bounded version counts (Tasks 3.2, 3.3)', ()
     const res = await fetchVersionCountsBounded(['1', '2', '3', '4', '5', '6'], fetcher, {
       concurrency: 4,
       onProgress: (done) => progress.push(done),
+      onItem: (id) => seenItems.push(id),
     });
     expect(maxActive).toBeLessThanOrEqual(4);
     expect(fetcher).toHaveBeenCalledTimes(6);
     expect(Object.keys(res.counts)).toHaveLength(6);
+    expect(seenItems).toHaveLength(6);
     expect(res.failed).toEqual([]);
     expect(progress).toEqual([1, 2, 3, 4, 5, 6]);
   });
@@ -314,5 +348,81 @@ describe('activity watermark buffer and non-disruptive refresh engine (Tasks 4.2
     expect(matchesActivityFilter(statusChange, 'create-edit')).toBe(true);
     expect(matchesActivityFilter(comment, 'mine', { id: 'u1', name: 'alice', displayName: 'Alice' })).toBe(true);
     expect(matchesActivityFilter(comment, 'mine', { id: 'u2', name: 'bob', displayName: 'Bob' })).toBe(false);
+  });
+
+  it('formats prototype-aligned activity metadata, diff tones, pill counts and narrow-screen card styles', () => {
+    const now = new Date(2026, 11, 27, 15, 0, 0);
+    expect(formatActivityDateHeader('2026-12-27T10:00:00+0800', now)).toBe('今天 · 12月27日');
+    expect(formatActivityDateHeader('2026-12-26T10:00:00+0800', now)).toBe('昨天 · 12月26日');
+    expect(formatActivityDateHeader('2026-12-20T10:00:00+0800', now)).toBe('2026-12-20');
+
+    expect(formatActivityRelativeTime('2026-12-27T14:59:30+0800', now)).toBe('刚刚');
+    expect(formatActivityRelativeTime('2026-12-27T14:44:00+0800', now)).toBe('16分钟前');
+    expect(formatActivityRelativeTime('2026-12-27T13:00:00+0800', now)).toBe('2小时前');
+    expect(formatActivityRelativeTime('2026-12-26T18:05:00+0800', now)).toBe('昨天 18:05');
+
+    expect(translateActivityFieldName('status')).toBe('状态');
+    expect(translateActivityFieldName('resolution')).toBe('解决结果');
+    expect(translateActivityFieldName('Fix Version')).toBe('修复版本');
+    expect(translateActivityFieldName('assignee')).toBe('经办人');
+
+    expect(activityChangeTone('status', '完成')).toBe('done');
+    expect(activityChangeTone('status', '进行中')).toBe('prog');
+    expect(activityChangeTone('Fix Version', 'v2.4.0')).toBe('ver');
+    expect(activityChangeTone('assignee', '林晨')).toBe('');
+
+    const evComment = ev('c1', '2026-12-27T14:44:00+0800', {
+      type: 'comment',
+      body: '已完成代码定位',
+      author: { id: 'u1', name: 'linchen', displayName: '林晨' },
+    });
+    const evStatus = ev('h1', '2026-12-26T18:05:00+0800', {
+      type: 'change',
+      changes: [
+        { field: 'status', from: '进行中', to: '完成' },
+        { field: 'resolution', from: '未解决', to: '已完成' },
+      ],
+      author: { id: 'u2', name: 'dinghuan', displayName: '丁欢' },
+    });
+    const evCreate = ev('cr1', '2026-12-27T13:00:00+0800', {
+      type: 'created',
+      author: { id: 'u3', name: 'zhouning', displayName: '周宁' },
+    });
+
+    expect(activityEventCategory(evComment)).toBe('comment');
+    expect(activityEventCategory(evStatus)).toBe('status');
+    expect(activityEventCategory(evCreate)).toBe('create');
+    expect(formatActivityActionText(evComment)).toBe('添加了评论');
+    expect(formatActivityActionText(evStatus)).toBe('更新了状态与解决结果');
+    expect(formatActivityActionText(evCreate)).toBe('创建了 Issue');
+    expect(activityAvatarColor('林晨')).toMatch(/^#[0-9a-f]{6}$/i);
+
+    const counts = countActivityByFilter(
+      [evComment, evStatus, evCreate],
+      { id: 'u2', name: 'dinghuan', displayName: '丁欢' },
+    );
+    expect(counts).toEqual({
+      all: 3,
+      status: 1,
+      comment: 1,
+      'create-edit': 2,
+      mine: 1,
+    });
+
+    // ActivityTab SSR includes pill count spans and omits polling interval copy
+    const html = renderToStaticMarkup(createElement(ActivityTab, { queryCtx: makeContext() }));
+    expect(html).toContain('jira_pillCount');
+    expect(html).not.toContain('静默探测');
+
+    // CSS uses prototype hollow timeline dot + vertical rail without thick card left color bar
+    const css = readFileSync(resolve(process.cwd(), 'src/client/jira.module.css'), 'utf8');
+    const actCardRule = css.match(/\.jira_actCard\s*\{([^}]*)\}/)?.[1] ?? '';
+    expect(actCardRule).not.toMatch(/border-left:\s*3px/);
+    expect(css).toContain('.jira_activityGroupItems::before');
+    expect(css).toContain('.jira_actNodeDot');
+    expect(css).toContain('.jira_actCard');
+    expect(css).toContain('.jira_actIssueRef');
+    expect(css).toContain('.jira_changeChip');
+    expect(css).toContain('.jira_quoteBox');
   });
 });
