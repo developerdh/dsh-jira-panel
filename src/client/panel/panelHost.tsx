@@ -17,7 +17,14 @@ import {
   PANEL_TABS,
   resolveTabExternalLink,
   type PanelQueryContext,
+  type TabExternalLink,
 } from './tabs.js';
+import {
+  nextMountedTabs,
+  shouldProbeOnActivate,
+  type PanelTabId,
+  type TabSubContext,
+} from './tabKeepAlive.js';
 import { registerWriteListener } from './writeListener.js';
 
 export interface PanelBodyProps {
@@ -31,6 +38,16 @@ export function PanelBody(props: PanelBodyProps) {
   const sheetId = useId();
 
   const [activeTabId, setActiveTabId] = useState(PANEL_TABS[0].id);
+  const [mountedTabs, setMountedTabs] = useState<PanelTabId[]>([PANEL_TABS[0].id]);
+  const [probeSignals, setProbeSignals] = useState<Record<PanelTabId, number>>({
+    issues: 0,
+    releases: 0,
+    activity: 0,
+  });
+  const [tabSubContexts, setTabSubContexts] = useState<
+    Partial<Record<PanelTabId, TabSubContext>>
+  >({});
+  const [resetKey, setResetKey] = useState(0);
   const [settings, setSettings] = useState<JiraSettingsPayload | null>(null);
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   const [workspaceName, setWorkspaceName] = useState<string | null>(null);
@@ -42,6 +59,8 @@ export function PanelBody(props: PanelBodyProps) {
   const wsRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastServerTokenRef = useRef<number | null>(null);
   const wasVisibleRef = useRef(visible);
+  const hiddenAtRef = useRef<Partial<Record<PanelTabId, number>>>({});
+  const contextKeyRef = useRef<string | null>(null);
 
   const clearWsRetryTimer = useCallback(() => {
     if (wsRetryTimerRef.current !== null) {
@@ -203,7 +222,63 @@ export function PanelBody(props: PanelBodyProps) {
       c.name.toLowerCase() === settings.defaultConnection.toLowerCase(),
   );
 
-  const queryCtx: PanelQueryContext = {
+  const bindingKey = binding ? JSON.stringify(binding) : '';
+  const connKey = activeConn?.name ?? '';
+  const contextKey = `${workspaceId ?? ''}|${sessionId ?? ''}|${bindingKey}|${connKey}`;
+
+  // Full reset of all three tabs on workspace / binding / connection change (skip initial mount)
+  useEffect(() => {
+    if (contextKeyRef.current === null) {
+      contextKeyRef.current = contextKey;
+      return;
+    }
+    if (contextKeyRef.current === contextKey) return;
+    contextKeyRef.current = contextKey;
+    setResetKey((k) => k + 1);
+    setMountedTabs([activeTabId]);
+    setTabSubContexts({});
+    hiddenAtRef.current = {};
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contextKey]);
+
+  const refreshIntervalMs = settings?.panel.refreshIntervalMs ?? 15_000;
+
+  // Pause polling while panel is hidden and probe once on return after >= refreshIntervalMs
+  useEffect(() => {
+    const becameHidden = wasVisibleRef.current && !visible;
+    const becameVisible = visible && !wasVisibleRef.current;
+    wasVisibleRef.current = visible;
+    if (becameHidden) {
+      hiddenAtRef.current[activeTabId] = Date.now();
+    } else if (becameVisible) {
+      const hiddenAt = hiddenAtRef.current[activeTabId];
+      hiddenAtRef.current[activeTabId] = undefined;
+      if (shouldProbeOnActivate(hiddenAt, Date.now(), refreshIntervalMs)) {
+        setProbeSignals((prev) => ({
+          ...prev,
+          [activeTabId]: prev[activeTabId] + 1,
+        }));
+      }
+    }
+  }, [visible, activeTabId, refreshIntervalMs]);
+
+  const activateTab = (tabId: PanelTabId) => {
+    if (tabId === activeTabId) return;
+    const now = Date.now();
+    hiddenAtRef.current[activeTabId] = now;
+    const hiddenAt = hiddenAtRef.current[tabId];
+    hiddenAtRef.current[tabId] = undefined;
+    if (shouldProbeOnActivate(hiddenAt, now, refreshIntervalMs)) {
+      setProbeSignals((prev) => ({
+        ...prev,
+        [tabId]: prev[tabId] + 1,
+      }));
+    }
+    setMountedTabs((prev) => nextMountedTabs(prev, tabId));
+    setActiveTabId(tabId);
+  };
+
+  const queryCtxFor = (tabId: PanelTabId): PanelQueryContext => ({
     workspaceId,
     workspaceName,
     sessionId,
@@ -211,15 +286,27 @@ export function PanelBody(props: PanelBodyProps) {
     connectionName: activeConn?.name,
     connectionBaseUrl: activeConn?.url,
     visible: visible && !settingsOpen,
-    refreshIntervalMs: settings?.panel.refreshIntervalMs ?? 15_000,
+    isActive: visible && !settingsOpen && activeTabId === tabId,
+    refreshIntervalMs,
     refreshSignal,
+    probeSignal: probeSignals[tabId],
+    tabSubContext: tabSubContexts[tabId],
     onBindingChanged: (nextBinding) => {
       setBinding(nextBinding);
     },
-  };
+    onSubContextChange: (subContext) => {
+      setTabSubContexts((prev) => {
+        if (JSON.stringify(prev[tabId]) === JSON.stringify(subContext)) return prev;
+        return { ...prev, [tabId]: subContext };
+      });
+    },
+  });
 
   const activeTab = PANEL_TABS.find((t) => t.id === activeTabId) ?? PANEL_TABS[0];
-  const externalLink = resolveTabExternalLink(activeTab, queryCtx);
+  const externalLink: TabExternalLink | null = resolveTabExternalLink(
+    activeTab,
+    queryCtxFor(activeTab.id),
+  );
   const credApi = (ctx as unknown as { remote?: RemoteFace }).remote?.credentials ?? null;
 
   return (
@@ -241,7 +328,7 @@ export function PanelBody(props: PanelBodyProps) {
               className={
                 tab.id === activeTab.id ? 'jira_tabBtn jira_tabBtnActive' : 'jira_tabBtn'
               }
-              onClick={() => setActiveTabId(tab.id)}
+              onClick={() => activateTab(tab.id)}
             >
               {tab.label}
             </button>
@@ -304,7 +391,19 @@ export function PanelBody(props: PanelBodyProps) {
       </header>
 
       <div className="jira_main">
-        <main className="jira_panelContent">{activeTab.render(queryCtx)}</main>
+        <main className="jira_panelContent">
+          {PANEL_TABS.filter((tab) => mountedTabs.includes(tab.id)).map((tab) => (
+            <div
+              key={`${tab.id}-${resetKey}`}
+              className="jira_tabPane"
+              data-dsh-jira-panel-tab-pane={tab.id}
+              aria-hidden={tab.id !== activeTabId || undefined}
+              style={{ display: tab.id === activeTabId ? 'flex' : 'none' }}
+            >
+              {tab.render(queryCtxFor(tab.id))}
+            </div>
+          ))}
+        </main>
 
         {settingsOpen && (
           <div

@@ -2,12 +2,12 @@
 
 ## Context
 
-`dsh-jira-panel@0.1.0` 已具备单页签 `Issues` 面板、工作区绑定单写路径（C-10）、只读 `IssueDetailView` 与自研轻量 wiki 白名单渲染（C-14）、隔离样式前缀（C-11）以及 host 注册 core 工具的桥接架构（C-01、C-02、C-04）。上游 `@jira-bridge/core@0.2.0` 新增 `listVersions`、`getVersionCounts`、`getActivity` 及 3 个对应 AI 工具后，本仓在单一集成变更中落地「发布版本」「活动日志」两项新页签与 `Issues` 修复版本增强。
+`dsh-jira-panel@0.1.0` 已具备单页签 `Issues` 面板、工作区绑定单写路径（C-10）、只读 `IssueDetailView` 与自研轻量 wiki 白名单渲染（C-14）、隔离样式前缀（C-11）以及 host 注册 core 工具的桥接架构（C-01、C-02、C-04）。上游 `@jira-bridge/core@0.1.1` 新增 `listVersions`、`getVersionCounts`、`getActivity` 及 3 个对应 AI 工具后，本仓在单一集成变更中落地「发布版本」「活动日志」两项新页签与 `Issues` 修复版本增强。
 
 ## Goals / Non-Goals
 
 **Goals:**
-- 将 `@jira-bridge/core` 精确依赖升级至 `0.2.0`（C-15），host 自动全量注册 17 个 core 工具 + 3 个绑定工具（C-04），并新增 `/jira/api/version.list`、`/jira/api/version.counts`、`/jira/api/activity.list` 三条免 `sessionId` 只读 POST 路由。
+- 将 `@jira-bridge/core` 精确依赖升级至 `0.1.1`（C-15），host 自动全量注册 17 个 core 工具 + 3 个绑定工具（C-04），并新增 `/jira/api/version.list`、`/jira/api/version.counts`、`/jira/api/activity.list` 三条免 `sessionId` 只读 POST 路由。
 - 将 `panelHost` 升级为三页签（`Issues` → `发布版本` → `活动日志`）懒挂载保活骨架，支持非激活页签暂停轮询与切回超时静默探测。
 - 在 `Issues` 页签支持系统字段 `fixVersions` 徽章并抽取复用 `IssueListView` 供 `发布版本` 二级视图使用。
 - 落地只读 `发布版本`（含 JQL 项目词法解析三态降级与三级钻取）与 `活动日志`（含水位缓冲手动加载更多与防打断静默刷新）。
@@ -43,4 +43,4 @@
 ## Risks / Trade-offs
 
 - **版本列表多版本并发计数请求**：项目未发布版本数量较多时，逐个请求 `version.counts` 可能造成瞬时并发偏高 → 客户端按可见状态分组后采用有限并发队列（如并发 4）拉取，并配合 `AbortController` 与 `requestSeq` 在切项目/切工作区时中止过期请求。
-- **跨仓联调期包版本衔接**：开发联调期上游 `@jira-bridge/core@0.2.0` 尚未正式发布时，采用 `pnpm pack` 本地 `.tgz` + 临时 `pnpm-workspace.yaml` `overrides` 验证全量 `pnpm verify`，发版前必须移除临时 override 并以精确 `"0.2.0"` 重建 lockfile（C-15）。
+- **跨仓联调期包版本衔接**：开发联调期上游 `@jira-bridge/core@0.1.1` 尚未正式发布时，采用 `pnpm-workspace.yaml` dev-only `overrides` 指向同工作区本地包构建验证全量 `pnpm verify`，发版前必须移除临时 override 并以精确 `"0.1.1"` 重建 lockfile（C-15）。

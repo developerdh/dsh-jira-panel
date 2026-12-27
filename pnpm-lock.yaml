@@ -165,6 +165,7 @@ settings:
 overrides:
   '@deepseek-ai/cordis': 4.0.4
   '@deepseek-ai/schemastery': 3.18.4
+  '@jira-bridge/core': file:../jira-bridge/packages/core
 
 importers:
 
@@ -198,8 +199,8 @@ importers:
         specifier: 3.18.4
         version: 3.18.4
       '@jira-bridge/core':
-        specifier: 0.1.0
-        version: 0.1.0
+        specifier: file:../jira-bridge/packages/core
+        version: file:../jira-bridge/packages/core
       react:
         specifier: ^18.0.0 || ^19.0.0
         version: 19.3.1
@@ -692,8 +693,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@jira-bridge/core@0.1.0':
-    resolution: {integrity: sha512-YzJxWkoYc33blcF8LSaINrAkkr6xuGew4LQ6MwfgtCnPx9UuH171q+ZNTCfBxTj1vfQO2GtEmNZD95G4PhGMtg==}
+  '@jira-bridge/core@file:../jira-bridge/packages/core':
+    resolution: {directory: ../jira-bridge/packages/core, type: directory}
     engines: {node: '>=22.0.0'}
 
   '@jridgewell/gen-mapping@0.3.13':
@@ -1652,7 +1653,7 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@jira-bridge/core@0.1.0': {}
+  '@jira-bridge/core@file:../jira-bridge/packages/core': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

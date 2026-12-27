@@ -74,6 +74,23 @@
   --jira-b-prio-med-fg: #b45309;
   --jira-b-prio-med-bd: rgba(234, 152, 34, 0.3);
 
+  --jira-b-fix-bg: rgba(147, 51, 234, 0.1);
+  --jira-b-fix-fg: #7e22ce;
+  --jira-b-fix-bd: rgba(147, 51, 234, 0.3);
+
+  --jira-b-ver-unreleased-bg: rgba(59, 130, 246, 0.12);
+  --jira-b-ver-unreleased-fg: #2563eb;
+  --jira-b-ver-unreleased-bd: rgba(59, 130, 246, 0.3);
+  --jira-b-ver-released-bg: rgba(34, 160, 107, 0.12);
+  --jira-b-ver-released-fg: #1f7a4c;
+  --jira-b-ver-released-bd: rgba(34, 160, 107, 0.3);
+  --jira-b-ver-archived-bg: rgba(100, 116, 139, 0.12);
+  --jira-b-ver-archived-fg: #64748b;
+  --jira-b-ver-archived-bd: rgba(100, 116, 139, 0.28);
+  --jira-b-ver-overdue-bg: rgba(239, 68, 68, 0.1);
+  --jira-b-ver-overdue-fg: #dc2626;
+  --jira-b-ver-overdue-bd: rgba(239, 68, 68, 0.28);
+
   --jira-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.06);
   --jira-shadow-card-hover: 0 2px 8px rgba(15, 23, 42, 0.1);
   --jira-shadow-float: 0 6px 20px rgba(15, 23, 42, 0.14);
@@ -156,6 +173,23 @@ body[data-ds-dark-theme] {
   --jira-b-prio-med-bg: rgba(251, 191, 36, 0.15);
   --jira-b-prio-med-fg: #fcd34d;
   --jira-b-prio-med-bd: rgba(251, 191, 36, 0.32);
+
+  --jira-b-fix-bg: rgba(192, 132, 252, 0.16);
+  --jira-b-fix-fg: #d8b4fe;
+  --jira-b-fix-bd: rgba(192, 132, 252, 0.34);
+
+  --jira-b-ver-unreleased-bg: rgba(103, 158, 254, 0.16);
+  --jira-b-ver-unreleased-fg: #8ab4ff;
+  --jira-b-ver-unreleased-bd: rgba(103, 158, 254, 0.36);
+  --jira-b-ver-released-bg: rgba(63, 185, 107, 0.16);
+  --jira-b-ver-released-fg: #6ee7a0;
+  --jira-b-ver-released-bd: rgba(63, 185, 107, 0.34);
+  --jira-b-ver-archived-bg: rgba(148, 163, 184, 0.14);
+  --jira-b-ver-archived-fg: #cbd5e1;
+  --jira-b-ver-archived-bd: rgba(148, 163, 184, 0.28);
+  --jira-b-ver-overdue-bg: rgba(251, 113, 133, 0.16);
+  --jira-b-ver-overdue-fg: #fda4af;
+  --jira-b-ver-overdue-bd: rgba(251, 113, 133, 0.34);
 
   --jira-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3);
   --jira-shadow-card-hover: 0 2px 8px rgba(0, 0, 0, 0.35);
@@ -2244,4 +2278,476 @@ body[data-ds-dark-theme] {
 .jira_loadingSpinner {
   color: var(--jira-accent);
   flex: none;
+}
+
+/* ===== 三页签保活容器与修复版本徽章 ===== */
+.jira_tabPane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.jira_filterCountBadge {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--jira-accent);
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 13px;
+  text-align: center;
+}
+
+.jira_badgeFixVersion {
+  background: var(--jira-b-fix-bg);
+  color: var(--jira-b-fix-fg);
+  border-color: var(--jira-b-fix-bd);
+}
+
+/* ===== 发布版本页签（L1 / L2 / L3 三级钻取） ===== */
+.jira_releasesTab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.jira_releaseL1,
+.jira_releaseL2 {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.jira_releaseHeader,
+.jira_releaseSubHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--jira-border);
+  background: var(--jira-bg-panel);
+  flex: 0 0 auto;
+}
+
+.jira_releaseSubTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.jira_releaseSubMeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.jira_releaseProjectBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--jira-border);
+  background: var(--jira-bg-base);
+  font-size: 11.5px;
+  flex: 0 0 auto;
+}
+
+.jira_releaseStatusPills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--jira-border);
+  background: var(--jira-bg-base);
+  flex: 0 0 auto;
+}
+
+.jira_releaseProgress {
+  padding: 4px 14px;
+  font-size: 11px;
+  color: var(--jira-text-3);
+  background: var(--jira-bg-elev);
+  flex: 0 0 auto;
+}
+
+.jira_releaseScroll {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 10px 14px 20px;
+}
+
+.jira_releaseL1 .jira_contentStage {
+  overflow-y: auto;
+}
+
+.jira_releaseL1 .jira_releaseScroll {
+  min-height: 100%;
+  box-sizing: border-box;
+}
+
+.jira_versionList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.jira_versionCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--jira-border);
+  border-radius: var(--jira-radius-m);
+  background: var(--jira-bg-elev);
+  color: var(--jira-text);
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
+}
+
+.jira_versionCard:hover {
+  border-color: var(--jira-border-strong);
+  background: var(--jira-hover);
+  box-shadow: var(--jira-shadow-card);
+}
+
+.jira_versionCardTop,
+.jira_versionCountRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.jira_versionName {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--jira-text);
+  overflow-wrap: anywhere;
+}
+
+.jira_versionDate {
+  font-size: 11px;
+  color: var(--jira-text-3);
+}
+
+.jira_versionDesc {
+  font-size: 11.5px;
+  color: var(--jira-text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.jira_versionCounts {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.5px;
+}
+
+.jira_versionProgress {
+  height: 5px;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--jira-bg-elev2);
+  overflow: hidden;
+}
+
+.jira_versionProgressFill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--jira-st-done);
+  transition: width 0.18s ease;
+}
+
+.jira_badgeVersionUnreleased {
+  background: var(--jira-b-ver-unreleased-bg);
+  color: var(--jira-b-ver-unreleased-fg);
+  border-color: var(--jira-b-ver-unreleased-bd);
+}
+.jira_badgeVersionReleased {
+  background: var(--jira-b-ver-released-bg);
+  color: var(--jira-b-ver-released-fg);
+  border-color: var(--jira-b-ver-released-bd);
+}
+.jira_badgeVersionArchived {
+  background: var(--jira-b-ver-archived-bg);
+  color: var(--jira-b-ver-archived-fg);
+  border-color: var(--jira-b-ver-archived-bd);
+}
+.jira_badgeVersionOverdue {
+  background: var(--jira-b-ver-overdue-bg);
+  color: var(--jira-b-ver-overdue-fg);
+  border-color: var(--jira-b-ver-overdue-bd);
+}
+
+.jira_releaseDegraded .jira_releaseScroll,
+.jira_releaseDegraded .jira_contentStage {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.jira_releaseDegradedActions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.jira_releaseSupplement,
+.jira_releaseSwitchForm {
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--jira-border);
+  border-radius: var(--jira-radius-m);
+  background: var(--jira-bg-elev);
+  text-align: left;
+}
+
+.jira_releaseSupplementLabel {
+  font-size: 11.5px;
+  color: var(--jira-text-2);
+  margin-bottom: 6px;
+}
+
+.jira_releaseSupplementActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.jira_releasePreview {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+}
+
+/* ===== 活动日志页签（日期分组时间线与筛选胶囊） ===== */
+.jira_activityTab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.jira_activityHeader,
+.jira_activitySubtitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--jira-border);
+  background: var(--jira-bg-panel);
+  flex: 0 0 auto;
+}
+
+.jira_activitySubtitle {
+  padding: 6px 14px;
+  background: var(--jira-bg-base);
+}
+
+.jira_activityPills {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.jira_activityPill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--jira-border);
+  background: transparent;
+  color: var(--jira-text-2);
+  font-family: inherit;
+  font-size: 11.5px;
+  line-height: 1.45;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.jira_activityPill:hover {
+  background: var(--jira-hover-strong);
+  color: var(--jira-text);
+}
+
+.jira_activityPillActive {
+  background: var(--jira-accent-soft);
+  border-color: var(--jira-accent-border);
+  color: var(--jira-accent);
+  font-weight: 600;
+}
+
+.jira_activityScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 10px 14px 20px;
+}
+
+.jira_newActivityBanner {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+}
+
+.jira_newActivityBtn {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--jira-accent-border);
+  background: var(--jira-bg-elev2);
+  color: var(--jira-accent);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--jira-shadow-float);
+}
+
+.jira_newActivityBtn:hover {
+  background: var(--jira-accent-soft);
+}
+
+.jira_activityTimeline {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.jira_activityDateLabel {
+  position: sticky;
+  top: -10px;
+  z-index: 2;
+  padding: 3px 8px;
+  width: fit-content;
+  border-radius: var(--jira-radius-s);
+  background: var(--jira-bg-elev2);
+  color: var(--jira-text-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.jira_activityGroupItems {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  border-left: 1px solid var(--jira-border-strong);
+  padding-left: 10px;
+}
+
+.jira_activityItem {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--jira-border);
+  border-radius: var(--jira-radius-m);
+  background: var(--jira-bg-elev);
+  color: var(--jira-text);
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.jira_activityItem:hover {
+  border-color: var(--jira-border-strong);
+  background: var(--jira-hover);
+}
+
+.jira_activityDot {
+  position: absolute;
+  left: -14px;
+  top: 13px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--jira-accent);
+  box-shadow: 0 0 0 2px var(--jira-bg-panel);
+}
+
+.jira_activityItemBody {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.jira_activityItemTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.jira_activityTime {
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.jira_activitySummary {
+  font-size: 12.5px;
+  color: var(--jira-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jira_activityDetail {
+  font-size: 11.5px;
+  color: var(--jira-text-2);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.jira_activityLoadMore {
+  display: flex;
+  justify-content: center;
+  padding: 12px 0 4px;
+}
+
+.jira_activityEnd {
+  text-align: center;
+  font-size: 11px;
+  padding: 12px 0 4px;
 }

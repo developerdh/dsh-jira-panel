@@ -74,7 +74,7 @@
 ## 2. 宿主工具注册/注销 API 与执行上下文
 
 - **工具定义**：使用 `@deepseek-ai/dsh-tools` 的 `defineTool({ name, description, parameters, output: { schema: { type: 'json', description }, render: (_args, value) => [{ type: 'text', text }] }, execute(args, exec) })`。
-- **注册与注销生命周期（关键事实）**：`ctx.tools.register(tool)` 返回 disposer，**同层重复注册直接报错且不随 fiber 自动清理**；必须把 14 个 core 工具 + 3 个 `jira_panel_*` 绑定工具的全部 disposer 收进 `ctx.effect(...)`，停用或重载时逆序注销（C-04）。
+- **注册与注销生命周期（关键事实）**：`ctx.tools.register(tool)` 返回 disposer，**同层重复注册直接报错且不随 fiber 自动清理**；必须把 17 个 core 工具 + 3 个 `jira_panel_*` 绑定工具的全部 disposer 收进 `ctx.effect(...)`，停用或重载时逆序注销（C-04）。
 - **调用方会话上下文（关键事实）**：`execute(args, exec: ToolRunContext)` 的第二参携带 **`exec.agent?.id`**，即调用方 dsh `sessionId`；AI 绑定工具据此执行两级工作区解析。
 - **lossless-JSON 返回值约束（关键事实）**：`dsh-tools` 对 `execute` 返回值执行 `snapshotJsonValue` 校验，任何 `undefined`（对象属性值为 `undefined` 或 `void` 工具返回 `undefined`）都会抛 `value is not lossless JSON`。所有工具返回值须经统一 `asJson` 收口（对象剔除 `undefined` 键，根 `undefined` 归一为 `null` 或非空 JSON 对象）。
 
@@ -147,7 +147,7 @@
 - **包元数据（`package.json` & `.npmrc`）**：
   - `"type": "module"`、`"main": "lib/index.js"`、`"exports": { ".": "./lib/index.js", "./client": "./lib/client.js", "./package.json": "./package.json" }`；
   - `peerDependencies` 兼容 DSH `^0.2.0-rc.2 || ^0.3.0-rc.1` 与 React `^18.0.0 || ^19.0.0`；
-  - `dependencies` 精确依赖 `@jira-bridge/core` `0.1.0` 与 `@deepseek-ai/schemastery`；
+  - `dependencies` 精确依赖 `@jira-bridge/core` `0.1.1` 与 `@deepseek-ai/schemastery`；
   - `dsh.bundle.patch: "./cordis.patch.yml"`，`dsh.client: { platform: "web", inject: [...], external: ["react", "react-dom", "react/jsx-runtime", "react-dom/client"] }`；
   - `.npmrc` 配置 `auto-install-peers=true`；Client 侧宿主类型按公开 `.d.ts` 最小面本地镜像（避免拉起完整宿主依赖图）。
 - **Host 构建**：`tsup` 编译 `src/index.ts` → `lib/index.js`（Node ESM，保持 Cordis/Schemastery/React external）。

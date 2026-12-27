@@ -7,8 +7,8 @@ dsh 插件壳仅依赖 `@jira-bridge/core`，负责 dsh 运行时接入、工作
 - `dsh.plugin.json`：独立 id `dsh-external/dsh-jira-panel`；`main` 指向 host 产物，`client.main` 指向 client 产物；`contributes.tools` 为空，工具由运行时动态注册。
 - host 入口注入 `tools`、`credentials`、`webServer`、`sessions`、`workspaceRegistry`、`agents` 等必要服务，构造 core 实例（`createJiraCore`）并注入 `CredentialsProvider`、`ConfigStore`、`Logger`（属于实现 core port，不构成反向包依赖）。
 - `ConfigStore` 实现：`getConnection(name)` / `listConnections()` 把壳 `connections[]` 的 `url` 映射为 core `JiraConnectionConfig.baseUrl`（`apiVersion`/`deploymentMode` 透传预留字段，默认 `timeoutMs` 30000），`getDefaultConnectionName()` 返回 `defaultConnection`；不返回凭据明文。
-- **注册 core 14 个工具进 dsh 运行时**：host 从 core `ToolRegistry` 取全部 14 个 `ToolDefinition`（`ToolSelectionPolicy` 为 `{ mode: 'all' }`，首期固定全量），以 `definition.name` / `description` / `inputSchema`（规范 JSON Schema）逐个调用宿主 `tools.register`；校验与 3 个 `jira_panel_*` 工具不重名。每个工具 handler 调用 `definition.execute(args, ctx)`，`ctx` 传入默认连接（`defaultConnection`）作为 `CoreContext.connectionName`；工具入参的 `connection` 由 core 按优先级解析；凭据经壳 `CredentialsProvider` 由 `authRef` 解析为 `JiraCredential`。`ToolResult` 直接映射宿主工具结果（`ok:false` 返回结构化错误 `{ code, message, detail? }`）。
-- **停用/重载清理**：插件停用或重载时注销 host 注册的 14 个 core 工具与 3 个绑定工具，并释放 core 实例；不得残留同名工具（C-04）。
+- **注册 core 17 个工具进 dsh 运行时**：host 从 core `ToolRegistry` 取全部 17 个 `ToolDefinition`（`ToolSelectionPolicy` 为 `{ mode: 'all' }`，固定全量），以 `definition.name` / `description` / `inputSchema`（规范 JSON Schema）逐个调用宿主 `tools.register`；校验与 3 个 `jira_panel_*` 工具不重名。每个工具 handler 调用 `definition.execute(args, ctx)`，`ctx` 传入默认连接（`defaultConnection`）作为 `CoreContext.connectionName`；工具入参的 `connection` 由 core 按优先级解析；凭据经壳 `CredentialsProvider` 由 `authRef` 解析为 `JiraCredential`。`ToolResult` 直接映射宿主工具结果（`ok:false` 返回结构化错误 `{ code, message, detail? }`）。
+- **停用/重载清理**：插件停用或重载时注销 host 注册的 17 个 core 工具与 3 个绑定工具，并释放 core 实例；不得残留同名工具（C-04）。
 - HTTP 路由：注册 `/jira/api` 前缀，全部统一 POST；响应统一信封 `{ ok: true, value }` / `{ ok: false, error: { code, message, detail? } }`，HTTP 状态恒为 200；client 侧经 `callApi` 走该通道，不在浏览器端直接 import host 运行时模块。
 - 成功执行任一 core 写工具（`jira_add_comment`、`jira_transition_issue`、`jira_assign_issue`）后，host 递增面板刷新令牌并通知 client 立即刷新（失败不触发）；绑定工具写入成功后同样递增刷新令牌。通知通道以宿主实测能力为准，若宿主不支持推送则降级为轻量 `refreshToken` 探测轮询。
 - token 经 `ctx.credentials` 的 credential-ref 管理，不进 Config 与日志。
@@ -45,7 +45,10 @@ type WorkspaceBindingMap = Record<string, WorkspaceBinding>;  // workspaceId -> 
 ## 面板界面设计（只读）
 
 - 面板内页签：本壳在右侧栏面板里自建紧凑页签条（横向排列、选中态下划线/胶囊），不采用铺满整行的多 tab 布局；这不是宿主槽位。
-- tab 列表为轻量结构，每项自带 `id`/`label`/`render`，共享 `PanelQueryContext`（当前工作区、绑定 scope、连接、刷新令牌），各自决定展示形态；首期仅注册 `issues` tab，未来新增非列表形态 tab 只需加一项。
+- tab 列表为轻量结构，每项自带 `id`/`label`/`render` 与可选 `resolveExternalUrl`，共享 `PanelQueryContext`（当前工作区、绑定 scope、连接、刷新令牌、`isActive`、`probeSignal` 与子上下文上报）。固定顺序注册 `issues`（Issues）→ `releases`（发布版本）→ `activity`（活动日志）三页签：`panelHost` 维护 `mountedTabs`，首次激活时懒挂载、切页通过显隐保活不卸载；`isActive` 为 false 时暂停定时轮询；切回已挂载页签且距上次隐藏达到 `refreshIntervalMs` 时递增 `probeSignal` 触发一次静默后台探测；工作区/绑定/连接变更时通过 `resetKey` 全量重置并回收内存状态。
+- `IssueListView` 为 `issues` 与 `releases` L2 共用的只读列表组件：支持自定义基础 scope、`fixVersions` 系统字段徽章、筛选栏初始展开/折叠与右上角筛选图标 + 生效条件数徽标、分页及只读 `IssueDetailView` 钻取。
+- `releases` 页签：L1 版本列表（默认「未发布」，有限并发 4 拉取 `version.counts`）、L2 版本下 Issue 列表（`project = "<KEY>" AND fixVersion = <versionId>`，筛选栏默认折叠、纯图标返回 + 悬浮提示）、L3 只读详情；JQL 绑定按词法解析结果分三态（单项目提示、多项目下拉、无法解析时「在 JQL 中补充项目」经 `bindings.update` 写回或「改为项目绑定」）；顶部外链随 L1/L2/L3 动态解析。
+- `activity` 页签：纯内存水位缓冲（`emittedIds`/`bufferEvents`/`watermark`/`nextStartAt`/`hasMore`），手动「加载更多」严格按时间降序发射 `>= watermark` 条目、本批不足 15 条时自动续拉最多 2 批、`hasMore === false` 时冲刷缓冲区；仅手动刷新、可见页签定时探测与切回超时探测拉取首页，不响应 AI 写工具 `refreshSignal`；顶部首批平滑合并，已下滚或翻批时浮出「有 N 条新活动，点击刷新」提示条；副标题右侧不显示探测间隔文案。
 - 列表与详情的 loading/error/empty 与刷新统一封装，避免重复实现。
 - `issues` tab：
   - 顶部：绑定来源（工作区名 · 项目 KEY 或 JQL）、刷新、会话切换。
@@ -63,7 +66,7 @@ type WorkspaceBindingMap = Record<string, WorkspaceBinding>;  // workspaceId -> 
 
 `/jira/api/*` 全部统一 POST；响应统一信封 `{ ok: true, value }` / `{ ok: false, error: { code, message, detail? } }`，HTTP 状态恒为 200（错误码见随 core 包发布的 `core-contract.md`）。
 
-**`sessionId` 语义与适用范围**：壳路由的 `sessionId` 是 **dsh 宿主会话标识**（用于 `ctx.sessions.get(sessionId)` 解析当前工作区），与 MCP 的 `Mcp-Session-Id` 无任何关系、不可混用。仅需要解析当前工作区的路由才强制要求 `sessionId`（统一放在 POST JSON body 顶层字段 `sessionId: string`，缺失或 `ctx.sessions.get(sessionId)` 不存在时返回 `validation`）；现有 15 条路由（配置、绑定、连接元数据与显式参数查询）均不要求 `sessionId`（允许全局设置页与插件管理页在无会话上下文时正常调用 `project.list`、`myself` 等接口）。
+**`sessionId` 语义与适用范围**：壳路由的 `sessionId` 是 **dsh 宿主会话标识**（用于 `ctx.sessions.get(sessionId)` 解析当前工作区），与 MCP 的 `Mcp-Session-Id` 无任何关系、不可混用。仅需要解析当前工作区的路由才强制要求 `sessionId`（统一放在 POST JSON body 顶层字段 `sessionId: string`，缺失或 `ctx.sessions.get(sessionId)` 不存在时返回 `validation`）；现有 18 条路由（配置、绑定、连接元数据与显式参数查询）均不要求 `sessionId`（允许全局设置页与插件管理页在无会话上下文时正常调用 `project.list`、`myself` 等接口）。
 
 | 路由 | `sessionId` | 请求体 payload | `value` |
 |---|---|---|---|
@@ -82,6 +85,9 @@ type WorkspaceBindingMap = Record<string, WorkspaceBinding>;  // workspaceId -> 
 | `/jira/api/issuetype.list` | 不需要 | `{ connection? }` | `IssueType[]` |
 | `/jira/api/createmeta.get` | 不需要 | `{ projectKey: string, issueTypeId: string, connection? }` | `CreateMeta` |
 | `/jira/api/issue.transitions.get` | 不需要 | `{ key: string, connection? }` | `Transition[]` |
+| `/jira/api/version.list` | 不需要 | `{ projectKey: string, status?: 'unreleased' \| 'released' \| 'archived' \| 'all', connection? }` | `ProjectVersion[]` |
+| `/jira/api/version.counts` | 不需要 | `{ versionId: string, connection? }` | `VersionIssueCounts` |
+| `/jira/api/activity.list` | 不需要 | `{ scope: JiraQueryScope, startAt?, maxIssues?, maxEvents?, types?, connection? }` | `ActivityPage` |
 
 写操作（评论、流转、指派）由 AI agent 经已注册的 core 工具执行，不设面板 host 写路由。
 

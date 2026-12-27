@@ -90,6 +90,49 @@ export function priorityBadgeClass(priorityName: string | undefined): string {
   return 'jira_badge jira_badgePrioLow';
 }
 
+export const FIX_VERSIONS_FIELD = 'fixVersions';
+export const ISSUE_LIST_EXTRA_FIELDS = [FIX_VERSIONS_FIELD];
+
+/**
+ * Reads only the Jira system field `fixVersions` from Issue.fields (C-07).
+ * Never guesses custom version fields; tolerates string[] and `{ name }` object arrays.
+ */
+export function extractFixVersions(issue: IssueDto): string[] {
+  const field = issue.fields?.[FIX_VERSIONS_FIELD];
+  if (!field || field.value === null || field.value === undefined) return [];
+  const raw = Array.isArray(field.value) ? field.value : [field.value];
+  const names: string[] = [];
+  for (const item of raw) {
+    let name: string | undefined;
+    if (typeof item === 'string') name = item;
+    else if (item && typeof item === 'object') {
+      const obj = item as Record<string, unknown>;
+      if (typeof obj.name === 'string') name = obj.name;
+    }
+    if (name && name.trim() && !names.includes(name.trim())) {
+      names.push(name.trim());
+    }
+  }
+  return names;
+}
+
+export interface FixVersionBadgeModel {
+  label: string;
+  tooltip: string;
+}
+
+/** Single version -> full name; multiple -> first version + `+N` with full list in tooltip. */
+export function formatFixVersionBadge(versions: readonly string[]): FixVersionBadgeModel | null {
+  if (versions.length === 0) return null;
+  if (versions.length === 1) {
+    return { label: versions[0], tooltip: `修复版本：${versions[0]}` };
+  }
+  return {
+    label: `${versions[0]} +${versions.length - 1}`,
+    tooltip: `修复版本：${versions.join('、')}`,
+  };
+}
+
 export interface ResolvedBindingHeader {
   primaryTitle: string;
   projectKeyBadge?: string;

@@ -18,5 +18,5 @@
 - 配置页与面板内绑定入口共用同一读写函数，绑定唯一经 `bindings.update` 按 `workspaceId` 合并并经 host 串行写入队列防并发覆盖，`settings.update` 不含 `workspaceBindings`（C-10）。
 - 插件 ID / 槽位 key / 快捷键与已装插件隔离（C-11）。
 - 面板只读 + 跳转链接，写操作由 AI 经 core 工具完成；描述、评论与文本类自定义字段统一经 wiki 白名单渲染；附件与 wiki 附件语法均为完整链接文本（C-14）。
-- host 将 core 14 工具注册进 dsh 工具运行时（C-04）。
+- host 将 core 17 工具注册进 dsh 工具运行时（连同 3 个绑定工具共 20 个，C-04）。
 - 其余约束以所依赖 `@jira-bridge/core` 版本随包附带的 `core-contract.md` 与 `07-config-and-constraints.md` 为准。

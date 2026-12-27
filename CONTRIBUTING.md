@@ -44,7 +44,7 @@ openspec/             # 能力规格与变更清单
 - [`docs/environment.md`](docs/environment.md)
 - [`docs/reference-facts.md`](docs/reference-facts.md)
 
-核心 Jira API 与 14 工具的契约归属 [`jira-bridge`](https://github.com/developerdh/jira-bridge) 仓库；若改动涉及工具入参、DTO 或错误码，请先在 `jira-bridge` 完成变更并发布新版本 `@jira-bridge/core`，再在本仓更新精确依赖版本。
+核心 Jira API 与 17 工具的契约归属 [`jira-bridge`](https://github.com/developerdh/jira-bridge) 仓库；若改动涉及工具入参、DTO 或错误码，请先在 `jira-bridge` 完成变更并发布新版本 `@jira-bridge/core`，再在本仓更新精确依赖版本。
 
 ## 提交信息
 
@@ -70,7 +70,7 @@ chore: 升级 @jira-bridge/core 至 0.1.2
 ## 版本与发布（维护者）
 
 1. 先确保上游 [`jira-bridge`](https://github.com/developerdh/jira-bridge) 已发布目标版本的 `@jira-bridge/core`，并在本仓 `package.json` 锁定精确版本；
-   发布前本地联调与发布后锁文件切换方式见 [`docs/environment.md`](docs/environment.md)（临时 `.tgz` override → 移除后 `pnpm install --lockfile-only`）；
+   发布前本地联调与发布后锁文件切换方式见 [`docs/environment.md`](docs/environment.md)（dev-only `file:` override → 移除后 `pnpm install --lockfile-only`）；
 2. 更新 `CHANGELOG.md`（将 `[Unreleased]` 归档为 `## [x.y.z] - YYYY-MM-DD`，面向使用者说明变更）；
 3. 更新 `package.json` 的 `version`，运行 `pnpm install --frozen-lockfile && pnpm verify` 确认通过（含 `prepare` 生成 `lib/` 与 `npm pack` 产物核对）；
 4. 提交发布变更并打 tag（`git tag -a vx.y.z -m "vx.y.z"`），推送 `main` 与 tag。

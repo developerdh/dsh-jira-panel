@@ -23,6 +23,7 @@
 | 成功 / 失败 | `--jira-st-ok` / `--jira-st-fail` |
 | 状态分类点（To Do / In Progress / Done / Unknown） | `--jira-st-todo` / `--jira-st-progress` / `--jira-st-done` / `--jira-st-unknown` |
 | 语义徽标色板（状态 / 类型 / 优先级） | `--jira-b-todo-*`、`--jira-b-prog-*`、`--jira-b-done-*`、`--jira-b-bug-*`、`--jira-b-story-*`、`--jira-b-task-*`、`--jira-b-epic-*`、`--jira-b-prio-hi-*`、`--jira-b-prio-med-*` |
+| 修复版本与版本状态徽标色板 | `--jira-b-fix-*`、`--jira-b-ver-unreleased-*`、`--jira-b-ver-released-*`、`--jira-b-ver-archived-*`、`--jira-b-ver-overdue-*` |
 | 圆角 | `--jira-radius-s`（6px）/ `--jira-radius-m`（8px）/ `--jira-radius-xl`（12px） |
 | 阴影 | `--jira-shadow-card` / `--jira-shadow-card-hover` / `--jira-shadow-float` |
 
@@ -72,9 +73,12 @@
 
 ### 4.3 只读面板与 Wiki 排版
 
-- 面板严格保持**只读**，不提供评论输入、状态流转或指派表单（C-14）；列表行展示状态点（按 `statusCategory` 着色）、Key、Summary、状态/类型/优先级徽标、指派人与更新时间。
+- 面板严格保持**只读**，不提供评论输入、状态流转或指派表单（C-14）；列表行展示状态点（按 `statusCategory` 着色）、Key、Summary、状态/类型/优先级徽标、系统字段 `fixVersions` 修复版本徽章（空值不占位，多值折叠为首个版本 + `+N` 并在 `JiraTooltip` 列出全部）、指派人与更新时间。
+- 三页签固定按 `Issues` → `发布版本` → `活动日志` 顺序排列，使用 `.jira_tabPane` 显隐保活；仅激活页签轮询，非激活页签暂停并在切回超时（`>= refreshIntervalMs`）后静默探测。
+- 「发布版本」页签使用 `.jira_releaseStatusPills` 状态筛选与 `.jira_versionCard` 版本卡片（进度条与已解决/未解决计数）；L2/L3 返回按钮一律为纯图标 `.jira_iconBtn` + `JiraTooltip`（不带文字），L2 筛选栏默认折叠、图标角标显示生效条件数。
+- 「活动日志」页签使用日期分组时间线（今天/昨天/具体日期）与本地筛选胶囊 `.jira_activityPill`，副标题右侧不展示探测间隔文案；新活动提示浮条 `.jira_newActivityBanner` 位于内容区顶部，不重置用户阅读位置。
 - 详情页的描述、评论及文本类扩展/自定义字段统一经白名单 wiki 渲染器输出，禁止 `<img>`、`script`、`iframe` 与危险协议；超长扩展/自定义字段默认折叠并提供「展开/收起」开关。
-- 列表可见时按 `panel.refreshIntervalMs` 轮询，但**不得重置或关闭未提交的内联绑定表单**；详情态不自动重绘打断阅读。
+- 列表可见时按 `panel.refreshIntervalMs` 轮询，但**不得重置或关闭未提交的内联绑定表单**；详情态不自动重绘打断阅读；活动日志不响应 AI 写工具触发的面板刷新信号。
 
 ## 5. 可访问性
 

@@ -6,7 +6,7 @@
 
 ## What Changes
 
-- 升级 `@jira-bridge/core` 精确依赖至 `0.2.0`（C-15），`host` 自动向 dsh 工具运行时注册全部 17 个核心工具（连同 3 个绑定工具共 20 个，C-04），并新增 3 条免 `sessionId` 的只读 POST 路由：`/jira/api/version.list`、`/jira/api/version.counts`、`/jira/api/activity.list`（C-01、C-02）。
+- 升级 `@jira-bridge/core` 精确依赖至 `0.1.1`（C-15），`host` 自动向 dsh 工具运行时注册全部 17 个核心工具（连同 3 个绑定工具共 20 个，C-04），并新增 3 条免 `sessionId` 的只读 POST 路由：`/jira/api/version.list`、`/jira/api/version.counts`、`/jira/api/activity.list`（C-01、C-02）。
 - 升级面板页签骨架为三页签保活架构：页签顺序固定为 **`Issues` → `发布版本` → `活动日志`**；页签首次访问时懒挂载、切换时保活不卸载、非激活页签暂停定时轮询、切回超时（>= 配置轮询间隔）时执行静默后台探测，工作区/绑定/连接变更时全量重置。
 - 增强 `Issues` 页签（`panel-issues`）：
   - 列表查询请求系统字段 `fixVersions`（仅采用 Jira 系统字段，不猜测自定义版本字段），在状态/类型/优先级徽章后紧跟展示修复版本徽章（空值不占空间，多值折叠为首个版本 + `+N` 并在提示中列出完整版本）。
@@ -30,6 +30,6 @@
 
 ## Impact
 
-- 受影响依赖：`package.json` 精确锁定 `"@jira-bridge/core": "0.2.0"`（联调期经本地 `.tgz` override 验证，正式发版前清理，C-15）。
+- 受影响依赖：`package.json` 精确锁定 `"@jira-bridge/core": "0.1.1"`（联调期经 `pnpm-workspace.yaml` dev-only override 指向同工作区本地包验证，正式发版前清理，C-15）。
 - 受影响模块：host 路由与工具注册层、client 面板宿主（`panelHost.tsx`、`tabs.tsx`）、JQL 词法工具（`filterJql.ts` / `extractProjectsFromJql`）、共享 `IssueListView`、`ReleasesTab`、`ActivityTab` 及隔离前缀样式表（C-11）。
 - 所有新增视图严格保持只读加外部跳转链接（C-14），未绑定工作区下不查询不展示（C-05）。

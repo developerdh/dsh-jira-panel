@@ -228,7 +228,7 @@ export function buildAllShellTools(deps: RegisterJiraToolsDeps): DshToolDefiniti
 }
 
 /**
- * Registers 14 core tools + 3 shell binding tools inside ctx.effect for guaranteed
+ * Registers 17 core tools + 3 shell binding tools inside ctx.effect for guaranteed
  * reverse-order disposal on plugin unload/reload (C-04).
  */
 export function registerJiraTools(ctx: Context, deps: RegisterJiraToolsDeps): void {
@@ -240,5 +240,5 @@ export function registerJiraTools(ctx: Context, deps: RegisterJiraToolsDeps): vo
         dispose();
       }
     };
-  }, 'dsh-jira-panel: core 14 + binding 3 tools');
+  }, 'dsh-jira-panel: core 17 + binding 3 tools');
 }

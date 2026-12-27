@@ -442,7 +442,7 @@ describe('client race protection, write watcher, slots & boundary checks (Tasks 
     // Future tab without custom resolver falls back to Jira home
     expect(
       resolveTabExternalLink(
-        { id: 'future', label: 'Future', render: () => null },
+        { id: 'issues', label: 'Issues', render: () => null },
         {
           workspaceId: null,
           workspaceName: null,
@@ -471,6 +471,6 @@ describe('client race protection, write watcher, slots & boundary checks (Tasks 
 
     const contract = await checkCoreContractSync();
     expect(contract.warnings).toEqual([]);
-    expect(contract.installedVersion).toBe('0.1.0');
+    expect(contract.installedVersion).toBe('0.1.1');
   });
 });

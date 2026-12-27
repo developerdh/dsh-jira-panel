@@ -1,0 +1,540 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  fetchActivity,
+  fetchComments,
+  fetchIssue,
+  fetchMyself,
+  formatClientError,
+  type ActivityEvent,
+  type ActivityPage,
+  type CommentDto,
+  type IssueDto,
+  type UserDto,
+} from '../api.js';
+import { formatDateTime } from '../formatters.js';
+import {
+  JiraPanelLoadingOverlay,
+  JiraTooltip,
+} from '../ui/primitives.js';
+import { IssueDetailView } from './issueDetailView.js';
+import {
+  ACTIVITY_FILTER_PILLS,
+  activityDateGroupLabel,
+  computeUnseenActivityIds,
+  createActivityBufferState,
+  formatActivitySummary,
+  matchesActivityFilter,
+  mergeActivityBatch,
+  mergeActivityTopEvents,
+  shouldAutoAdvance,
+  type ActivityBufferState,
+  type ActivityFilterPill,
+} from './activityEngine.js';
+import { createRequestChannel } from './requestGuard.js';
+import { resolveBindingProjectKey, type PanelQueryContext } from './tabs.js';
+import type { TabSubContext } from './tabKeepAlive.js';
+
+const ACTIVITY_FETCH_OPTS = { maxIssues: 15 } as const;
+
+export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
+  const { queryCtx } = props;
+  const {
+    workspaceId,
+    workspaceName,
+    sessionId,
+    binding,
+    connectionName,
+    connectionBaseUrl,
+    visible,
+    isActive = visible,
+    refreshIntervalMs,
+    probeSignal = 0,
+    onSubContextChange,
+  } = queryCtx;
+
+  const bindingKey = useMemo(() => (binding ? JSON.stringify(binding) : ''), [binding]);
+  const projectKey = useMemo(() => resolveBindingProjectKey(binding), [binding]);
+
+  const [buffer, setBuffer] = useState<ActivityBufferState>(createActivityBufferState);
+  const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pendingNewCount, setPendingNewCount] = useState(0);
+  const [pill, setPill] = useState<ActivityFilterPill>('all');
+  const [myself, setMyself] = useState<UserDto | null>(null);
+  const [detailKey, setDetailKey] = useState<string | null>(null);
+  const [detailIssue, setDetailIssue] = useState<IssueDto | null>(null);
+  const [detailComments, setDetailComments] = useState<CommentDto[]>([]);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+
+  const streamChannelRef = useRef(createRequestChannel());
+  const detailChannelRef = useRef(createRequestChannel());
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const savedScrollTopRef = useRef(0);
+  const atTopRef = useRef(true);
+  const bufferRef = useRef(buffer);
+  bufferRef.current = buffer;
+  const lastProbeSignalRef = useRef(probeSignal);
+
+  // Report sub-context for top-bar external link
+  useEffect(() => {
+    if (!onSubContextChange) return;
+    const sub: TabSubContext | undefined = workspaceId
+      ? {
+          ...(projectKey ? { projectKey } : {}),
+          ...(detailKey ? { issueKey: detailKey, level: 'detail' as const } : {}),
+        }
+      : undefined;
+    onSubContextChange(sub);
+  }, [projectKey, detailKey, workspaceId, onSubContextChange]);
+
+  // Full in-memory reset on workspace / binding / connection change (no persistent cache)
+  useEffect(() => {
+    streamChannelRef.current.abort();
+    detailChannelRef.current.abort();
+    setBuffer(createActivityBufferState());
+    setLoading(false);
+    setLoadingMore(false);
+    setError(null);
+    setPendingNewCount(0);
+    setPill('all');
+    setDetailKey(null);
+    setDetailIssue(null);
+    setDetailComments([]);
+    setDetailError(null);
+    savedScrollTopRef.current = 0;
+    atTopRef.current = true;
+    lastProbeSignalRef.current = probeSignal;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspaceId, sessionId, bindingKey, connectionName]);
+
+  // Current-user identity for 「与我相关」 local filter
+  useEffect(() => {
+    if (!workspaceId || !binding) {
+      setMyself(null);
+      return;
+    }
+    const ctrl = new AbortController();
+    fetchMyself(connectionName, ctrl.signal)
+      .then((u) => setMyself(u))
+      .catch(() => setMyself(null));
+    return () => ctrl.abort();
+  }, [workspaceId, binding, bindingKey, connectionName]);
+
+  const fetchPage = useCallback(
+    async (
+      startAt: number,
+      signal: AbortSignal,
+      extra?: { maxEvents?: number },
+    ): Promise<ActivityPage> =>
+      fetchActivity(
+        {
+          scope: binding!,
+          startAt,
+          ...ACTIVITY_FETCH_OPTS,
+          ...(extra?.maxEvents ? { maxEvents: extra.maxEvents } : {}),
+          ...(connectionName ? { connection: connectionName } : {}),
+        },
+        signal,
+      ),
+    [binding, connectionName, bindingKey],
+  );
+
+  const loadInitial = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      // C-05: Unbound workspace MUST NOT query Jira
+      if (!workspaceId || !binding) {
+        setBuffer(createActivityBufferState());
+        setLoading(false);
+        setError(null);
+        setPendingNewCount(0);
+        return;
+      }
+      const silent = opts?.silent === true;
+      const { seq, signal } = streamChannelRef.current.begin();
+
+      if (silent) {
+        // Non-disruptive silent probe of page 0 only
+        try {
+          const page = await fetchPage(0, signal);
+          if (!streamChannelRef.current.isCurrent(seq)) return;
+          const current = bufferRef.current;
+          const unseen = computeUnseenActivityIds(current, page.items);
+          if (unseen.length === 0) return;
+          if (atTopRef.current && !current.loadedMore) {
+            setBuffer((prev) => mergeActivityTopEvents(prev, page.items));
+          } else {
+            setPendingNewCount((prev) => prev + unseen.length);
+          }
+        } catch {
+          // Silent probes never disrupt the reading experience
+        }
+        return;
+      }
+
+      setLoading(true);
+      setError(null);
+      setPendingNewCount(0);
+      try {
+        let state = createActivityBufferState();
+        let autoSteps = 0;
+        let emittedCount = 0;
+        let page = await fetchPage(0, signal);
+        for (;;) {
+          const merged = mergeActivityBatch(state, page);
+          state = merged.state;
+          emittedCount += merged.emitted.length;
+          if (!shouldAutoAdvance(emittedCount, autoSteps, page.hasMore)) break;
+          autoSteps++;
+          page = await fetchPage(state.nextStartAt, signal);
+        }
+        if (!streamChannelRef.current.isCurrent(seq)) return;
+        setBuffer({ ...state, loadedMore: false, nextStartAt: page.nextStartAt, hasMore: page.hasMore });
+        atTopRef.current = true;
+        if (scrollRef.current) scrollRef.current.scrollTop = 0;
+      } catch (err) {
+        if (!streamChannelRef.current.isCurrent(seq)) return;
+        if (err instanceof Error && err.name === 'AbortError') return;
+        setError(formatClientError(err));
+      } finally {
+        if (streamChannelRef.current.isCurrent(seq)) setLoading(false);
+      }
+    },
+    [workspaceId, binding, fetchPage],
+  );
+
+  useEffect(() => {
+    void loadInitial();
+  }, [loadInitial]);
+
+  // Manual 「加载更多」: watermark-buffered strictly descending append, auto-advance up to 2 short batches
+  const loadMore = useCallback(async () => {
+    if (!workspaceId || !binding || loadingMore || !buffer.hasMore) return;
+    const { seq, signal } = streamChannelRef.current.begin();
+    setLoadingMore(true);
+    setError(null);
+    try {
+      let state = { ...bufferRef.current, loadedMore: true };
+      let autoSteps = 0;
+      let emittedCount = 0;
+      let page = await fetchPage(state.nextStartAt, signal);
+      for (;;) {
+        const merged = mergeActivityBatch(state, page);
+        state = merged.state;
+        emittedCount += merged.emitted.length;
+        if (!shouldAutoAdvance(emittedCount, autoSteps, page.hasMore)) break;
+        autoSteps++;
+        page = await fetchPage(state.nextStartAt, signal);
+      }
+      if (!streamChannelRef.current.isCurrent(seq)) return;
+      setBuffer({ ...state, loadedMore: true, nextStartAt: page.nextStartAt, hasMore: page.hasMore });
+    } catch (err) {
+      if (!streamChannelRef.current.isCurrent(seq)) return;
+      if (err instanceof Error && err.name === 'AbortError') return;
+      setError(formatClientError(err));
+    } finally {
+      if (streamChannelRef.current.isCurrent(seq)) setLoadingMore(false);
+    }
+  }, [workspaceId, binding, loadingMore, buffer.hasMore, fetchPage]);
+
+  // Visible-tab periodic silent probe (never resets list when scrolled / loaded more)
+  useEffect(() => {
+    if (!isActive || !visible || !workspaceId || !binding || detailKey !== null) return;
+    const timer = setInterval(() => {
+      void loadInitial({ silent: true });
+    }, refreshIntervalMs);
+    return () => clearInterval(timer);
+  }, [isActive, visible, workspaceId, binding, detailKey, refreshIntervalMs, loadInitial]);
+
+  // Tab-return timeout silent probe ONLY. Deliberately ignores queryCtx.refreshSignal
+  // (AI write tools MUST NOT trigger activity log network requests or redraws, C-14).
+  useEffect(() => {
+    if (probeSignal === lastProbeSignalRef.current) return;
+    lastProbeSignalRef.current = probeSignal;
+    if (!workspaceId || !binding || detailKey !== null) return;
+    void loadInitial({ silent: true });
+  }, [probeSignal, workspaceId, binding, detailKey, loadInitial]);
+
+  const loadDetail = useCallback(
+    async (issueKey: string) => {
+      const { seq, signal } = detailChannelRef.current.begin();
+      setDetailLoading(true);
+      setDetailError(null);
+      try {
+        const [issue, comments] = await Promise.all([
+          fetchIssue(issueKey, connectionName, signal),
+          fetchComments(issueKey, connectionName, signal),
+        ]);
+        if (!detailChannelRef.current.isCurrent(seq)) return;
+        setDetailIssue(issue);
+        setDetailComments(comments);
+      } catch (err) {
+        if (!detailChannelRef.current.isCurrent(seq)) return;
+        if (err instanceof Error && err.name === 'AbortError') return;
+        setDetailError(formatClientError(err));
+      } finally {
+        if (detailChannelRef.current.isCurrent(seq)) setDetailLoading(false);
+      }
+    },
+    [connectionName],
+  );
+
+  // Restore scroll position after returning from read-only detail
+  useEffect(() => {
+    if (detailKey === null && scrollRef.current) {
+      scrollRef.current.scrollTop = savedScrollTopRef.current;
+    }
+  }, [detailKey]);
+
+  const handleOpenDetail = (event: ActivityEvent) => {
+    savedScrollTopRef.current = scrollRef.current?.scrollTop ?? 0;
+    setDetailKey(event.issueKey);
+    setDetailIssue(null);
+    void loadDetail(event.issueKey);
+  };
+
+  const handleBack = () => {
+    detailChannelRef.current.abort();
+    setDetailKey(null);
+  };
+
+  const handleApplyPendingNew = () => {
+    setPendingNewCount(0);
+    void loadInitial();
+  };
+
+  if (!workspaceId || !binding) {
+    return (
+      <div className="jira_emptyState" data-dsh-jira-panel-unbound="">
+        <div className="jira_emptyTitle">
+          {!workspaceId ? '当前会话未关联工作区' : `工作区「${workspaceName ?? workspaceId}」尚未绑定 Jira`}
+        </div>
+        <div className="jira_muted">绑定项目 KEY 或自定义 JQL 后即可查看活动日志，未绑定时不发起查询。</div>
+      </div>
+    );
+  }
+
+  if (detailKey !== null) {
+    if (detailIssue) {
+      return (
+        <IssueDetailView
+          issue={detailIssue}
+          comments={detailComments}
+          loading={detailLoading}
+          error={detailError}
+          baseUrl={connectionBaseUrl}
+          onBack={handleBack}
+          onRefresh={() => void loadDetail(detailKey)}
+        />
+      );
+    }
+    return (
+      <div className="jira_detail" data-dsh-jira-panel-detail="">
+        <div className="jira_detailStickyHead">
+          <div className="jira_detailToolbar">
+            <div className="jira_detailKeyRow">
+              <JiraTooltip content="返回活动日志" side="bottom">
+                <button
+                  type="button"
+                  className="jira_iconBtn"
+                  aria-label="返回活动日志"
+                  onClick={handleBack}
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path
+                      d="M15 18l-6-6 6-6"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </button>
+              </JiraTooltip>
+              <span className="jira_issueKey">{detailKey}</span>
+            </div>
+          </div>
+        </div>
+        <div className="jira_contentStage">
+          <div className="jira_detailBody">
+            {detailError && (
+              <div className="jira_errorBanner">
+                <span>{detailError}</span>
+                <button
+                  type="button"
+                  className="jira_pillBtn"
+                  onClick={() => void loadDetail(detailKey)}
+                >
+                  重试
+                </button>
+              </div>
+            )}
+          </div>
+          {detailLoading && <JiraPanelLoadingOverlay label={`正在加载 ${detailKey}…`} />}
+        </div>
+      </div>
+    );
+  }
+
+  const visibleEvents = buffer.emittedEvents.filter((ev) => matchesActivityFilter(ev, pill, myself));
+  const groups: Array<{ label: string; events: ActivityEvent[] }> = [];
+  for (const ev of visibleEvents) {
+    const label = activityDateGroupLabel(ev.timestamp);
+    const last = groups[groups.length - 1];
+    if (last && last.label === label) last.events.push(ev);
+    else groups.push({ label, events: [ev] });
+  }
+
+  return (
+    <div className="jira_activityTab" data-dsh-jira-panel-activity="">
+      <div className="jira_activityHeader">
+        <div className="jira_bindingTitleRow">
+          <span className="jira_bindingTitle">活动日志</span>
+          {projectKey && <span className="jira_projectKeyPill">{projectKey}</span>}
+        </div>
+        <div className="jira_bindingHeaderActions">
+          <JiraTooltip content={loading ? '正在刷新…' : '刷新活动'} side="bottom">
+            <button
+              type="button"
+              className={loading ? 'jira_iconBtn jira_iconBtnBusy' : 'jira_iconBtn'}
+              aria-label="刷新活动"
+              disabled={loading}
+              onClick={() => void loadInitial()}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                className={loading ? 'jira_spin' : undefined}
+                aria-hidden="true"
+              >
+                <path
+                  d="M21 12a9 9 0 1 1-2.64-6.36L21 8"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M21 3v5h-5"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          </JiraTooltip>
+        </div>
+      </div>
+
+      {/* Subtitle: pill filters on the left, right side intentionally has NO polling interval text */}
+      <div className="jira_activitySubtitle" data-dsh-jira-panel-activity-filters="">
+        <div className="jira_activityPills">
+          {ACTIVITY_FILTER_PILLS.map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              className={
+                pill === item.value
+                  ? 'jira_activityPill jira_activityPillActive'
+                  : 'jira_activityPill'
+              }
+              aria-pressed={pill === item.value}
+              onClick={() => setPill(item.value)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="jira_contentStage">
+        {pendingNewCount > 0 && (
+          <div className="jira_newActivityBanner" data-dsh-jira-panel-new-activity="">
+            <button type="button" className="jira_newActivityBtn" onClick={handleApplyPendingNew}>
+              有 {pendingNewCount} 条新活动，点击刷新
+            </button>
+          </div>
+        )}
+
+        <div
+          className="jira_activityScroll"
+          ref={scrollRef}
+          onScroll={(e) => {
+            atTopRef.current = e.currentTarget.scrollTop <= 16;
+          }}
+        >
+          {error && (
+            <div className="jira_errorBanner">
+              <span>{error}</span>
+              <button type="button" className="jira_pillBtn" onClick={() => void loadInitial()}>
+                重试
+              </button>
+            </div>
+          )}
+
+          {!loading && visibleEvents.length === 0 && !error ? (
+            <div className="jira_emptyState">
+              <div>
+                {pill === 'all' ? '当前范围内暂无活动记录。' : '没有符合当前筛选条件的活动。'}
+              </div>
+            </div>
+          ) : (
+            <div className="jira_activityTimeline" data-dsh-jira-panel-timeline="">
+              {groups.map((group) => (
+                <section key={group.label} className="jira_activityGroup">
+                  <div className="jira_activityDateLabel">{group.label}</div>
+                  <div className="jira_activityGroupItems">
+                    {group.events.map((ev) => (
+                      <button
+                        key={ev.id}
+                        type="button"
+                        className="jira_activityItem"
+                        data-dsh-jira-panel-activity-event={ev.id}
+                        onClick={() => handleOpenDetail(ev)}
+                      >
+                        <span className="jira_activityDot" aria-hidden="true" />
+                        <div className="jira_activityItemBody">
+                          <div className="jira_activityItemTop">
+                            <span className="jira_issueKey">{ev.issueKey}</span>
+                            <span className="jira_muted jira_mono jira_activityTime">
+                              {formatDateTime(ev.timestamp)}
+                            </span>
+                          </div>
+                          <div className="jira_activitySummary">{ev.issueSummary}</div>
+                          <div className="jira_activityDetail">{formatActivitySummary(ev)}</div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
+
+          {buffer.hasMore ? (
+            <div className="jira_activityLoadMore">
+              <button
+                type="button"
+                className="jira_pillBtn"
+                disabled={loadingMore || loading}
+                onClick={() => void loadMore()}
+              >
+                {loadingMore ? '加载中…' : '加载更多'}
+              </button>
+            </div>
+          ) : (
+            buffer.emittedEvents.length > 0 && (
+              <div className="jira_activityEnd jira_muted">已加载全部活动</div>
+            )
+          )}
+        </div>
+
+        {loading && <JiraPanelLoadingOverlay label="正在加载活动…" />}
+      </div>
+    </div>
+  );
+}

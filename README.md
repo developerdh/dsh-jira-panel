@@ -2,14 +2,18 @@
 
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
-面向 Jira Data Center 的 [DeepSeek Harness](https://www.deepseek.com) (dsh) 插件：提供按工作区绑定的只读侧边栏 Issue 面板，并将 [`@jira-bridge/core`](https://github.com/developerdh/jira-bridge) 的 14 个 Jira 工具与 3 个工作区绑定工具注册进 dsh 对话，由 AI 经工具完成评论、状态流转与指派。
+面向 Jira Data Center 的 [DeepSeek Harness](https://www.deepseek.com) (dsh) 插件：提供按工作区绑定的只读侧边栏三页签面板（`Issues` / `发布版本` / `活动日志`），并将 [`@jira-bridge/core`](https://github.com/developerdh/jira-bridge) 的 17 个 Jira 工具与 3 个工作区绑定工具注册进 dsh 对话，由 AI 经工具完成评论、状态流转与指派。
 
-> DeepSeek Harness (dsh) plugin for Jira Data Center: workspace-bound read-only Jira sidebar panel, unified settings surfaces, AI workspace-binding tools, and `@jira-bridge/core` 14-tool integration.
+> DeepSeek Harness (dsh) plugin for Jira Data Center: workspace-bound read-only Jira sidebar panel with Issues / Releases / Activity tabs, unified settings surfaces, AI workspace-binding tools, and `@jira-bridge/core` 17-tool integration.
 
 ## 功能
 
-- **只读侧边栏面板（client 半）**：接入 dsh 官方右侧栏与左侧栏全局面板列表，按当前工作区绑定展示 Issue 列表（默认每页 30 条，面板内可调页大小与翻页）与只读详情（wiki 白名单安全渲染、扩展与自定义字段区、附件清单与 Jira 页面跳转链接）。未绑定工作区时不查询、不展示记录，并提供内联绑定表单。
-- **AI 工具（host 半）**：注册 [`@jira-bridge/core`](https://github.com/developerdh/jira-bridge) 的 14 个 `jira_*` 工具（JQL 搜索、Issue 详情与评论、带必填字段校验的状态流转、指派，以及用户/项目/状态/字段/问题类型/创建元数据只读查询）和 3 个工作区绑定工具（`jira_panel_get_binding`、`jira_panel_bind`、`jira_panel_unbind`）。写操作或绑定更新成功后自动刷新面板。
+- **只读侧边栏三页签面板（client 半）**：接入 dsh 官方右侧栏与左侧栏全局面板列表，固定按 `Issues` → `发布版本` → `活动日志` 顺序展示；页签首次访问懒挂载、切页显隐保活、非激活页签暂停轮询、切回超时静默探测，工作区/绑定/连接变更时全量重置。
+  - `Issues`：Issue 列表（默认每页 30 条、可调页大小与翻页、系统字段 `fixVersions` 修复版本徽章）与只读详情（wiki 白名单安全渲染、扩展与自定义字段区、附件清单与 Jira 页面跳转链接）。
+  - `发布版本`：版本状态筛选（未发布/已发布/已归档）、有限并发版本计数进度、JQL 项目三态降级（单项目提示、多项目下拉、无法解析时「在 JQL 中补充项目」或「改为项目绑定」）及 L1→L2→L3 三级只读钻取与层级外链。
+  - `活动日志`：按日期分组（今天/昨天/具体日期）的创建/变更/评论时间线与本地筛选胶囊、纯内存水位缓冲手动「加载更多」、防打断静默刷新（不响应 AI 写工具刷新信号）及只读详情钻取。
+  - 未绑定工作区时不查询、不展示记录，并提供内联绑定表单；全面板严格只读，仅提供 Jira 外链跳转（C-05、C-14）。
+- **AI 工具（host 半）**：注册 [`@jira-bridge/core`](https://github.com/developerdh/jira-bridge) 的 17 个 `jira_*` 工具（JQL 搜索、Issue 详情与评论、带必填字段校验的状态流转、指派，用户/项目/状态/字段/问题类型/创建元数据只读查询，以及版本列表/版本计数/活动流查询）和 3 个工作区绑定工具（`jira_panel_get_binding`、`jira_panel_bind`、`jira_panel_unbind`）。写操作或绑定更新成功后自动刷新面板。
 - **连接与凭据隔离**：Jira PAT（Bearer Token）统一交由 dsh 凭据服务管理（credential-ref），配置与日志不落明文；client 半仅通过 `/jira/api/*` POST 路由通信，不直接接触 Token。
 - **三处同源配置页**：① 宿主设置页分区；② 插件管理页配置槽位（`plugins.bundle.config` / `plugins.row.config`）；③ 面板头部齿轮覆盖层。连接配置与工作区绑定写入分离并串行化，避免并发覆盖。
 - **快捷键**：命令 `jira.panel`，桌面端 `Ctrl+K`（macOS `Cmd+K`）、Web 端 `Ctrl+Alt+K`（macOS `Cmd+Alt+K`）。
@@ -87,7 +91,7 @@ pnpm test             # vitest 单测
 | [CONTRIBUTING.md](./CONTRIBUTING.md) | 开发环境、提交规范、PR 与跨仓发布流程 |
 | [SECURITY.md](./SECURITY.md) | 安全策略与漏洞私密报告方式 |
 
-跨仓核心能力与 14 个工具的完整契约由 [`jira-bridge`](https://github.com/developerdh/jira-bridge) 维护，本仓以 `package.json` 精确依赖的 `@jira-bridge/core` 版本为锚点，随包核对 `core-contract.md` 与 `07-config-and-constraints.md`。
+跨仓核心能力与 17 个工具的完整契约由 [`jira-bridge`](https://github.com/developerdh/jira-bridge) 维护，本仓以 `package.json` 精确依赖的 `@jira-bridge/core` 版本为锚点，随包核对 `core-contract.md` 与 `07-config-and-constraints.md`。
 
 ## 参与贡献
 
@@ -97,6 +101,7 @@ pnpm test             # vitest 单测
 
 | 插件版本 | dsh 版本 | `@jira-bridge/core` | 说明 |
 |---|---|---|---|
+| 0.1.1 | `^0.2.0-rc.2` 或 `^0.3.0-rc.1` | `0.1.1` | 新增发布版本与活动日志页签、修复版本徽章、17 个核心工具与 18 条路由 |
 | 0.1.0 | `^0.2.0-rc.2` 或 `^0.3.0-rc.1` | `0.1.0` | 首个公开版本，支持 Jira Data Center v8.21 REST API v2 |
 
 ## 商标声明

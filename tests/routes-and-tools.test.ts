@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createJiraCore, type FetchLike } from '@jira-bridge/core';
+import { EventEmitter } from 'node:events';
+import { createJiraCore, JiraBridgeError, type FetchLike, type JiraCore } from '@jira-bridge/core';
 import {
   createShellConfigStore,
   createShellCredentialsProvider,
@@ -7,8 +8,8 @@ import {
 } from '../src/host/ports.js';
 import { createShellStore } from '../src/host/store.js';
 import { listAvailableWorkspaces, resolveWorkspaceForSession } from '../src/host/workspace.js';
-import { dispatchJiraApi } from '../src/routes.js';
-import { buildAllShellTools } from '../src/tools/registerTools.js';
+import { dispatchJiraApi, handleJiraHttpRequest } from '../src/routes.js';
+import { buildAllShellTools, registerJiraTools } from '../src/tools/registerTools.js';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -17,7 +18,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-describe('host routes, core 14 tools + 3 AI binding tools & workspace resolution (Tasks 1.2, 3.3, 3.4, 4.1, 4.4)', () => {
+describe('host routes, core 17 tools + 3 AI binding tools & workspace resolution (Tasks 1.2, 1.3)', () => {
   function setupHost(fetchImpl?: FetchLike) {
     const store = createShellStore({
       initialConfig: {
@@ -216,7 +217,7 @@ describe('host routes, core 14 tools + 3 AI binding tools & workspace resolution
     ]);
   });
 
-  it('registers 14 core tools + 3 AI binding tools with zero name collisions, bumps refreshToken on writes, and validates unbound workspace', async () => {
+  it('registers 17 core tools + 3 AI binding tools with zero name collisions, bumps refreshToken on writes, and validates unbound workspace', async () => {
     const fetchMock = vi.fn<FetchLike>(async (url, init) => {
       if (String(url).endsWith('/comment') && init?.method === 'POST') {
         return jsonResponse({
@@ -231,11 +232,14 @@ describe('host routes, core 14 tools + 3 AI binding tools & workspace resolution
 
     const { store, core, resolveWorkspace } = setupHost(fetchMock);
     const tools = buildAllShellTools({ core, store, resolveWorkspace });
-    expect(tools).toHaveLength(17);
+    expect(tools).toHaveLength(20);
 
     const byName = new Map(tools.map((t) => [t.name, t]));
     expect(byName.has('jira_search_issues')).toBe(true);
     expect(byName.has('jira_add_comment')).toBe(true);
+    expect(byName.has('jira_list_versions')).toBe(true);
+    expect(byName.has('jira_get_version_counts')).toBe(true);
+    expect(byName.has('jira_get_activity')).toBe(true);
     expect(byName.has('jira_panel_bind')).toBe(true);
     expect(byName.has('jira_panel_get_binding')).toBe(true);
     expect(byName.has('jira_panel_unbind')).toBe(true);
@@ -274,5 +278,187 @@ describe('host routes, core 14 tools + 3 AI binding tools & workspace resolution
       .execute({} as never, { agent: { id: 'sess-1' } } as never);
     expect(unbound).toEqual({ workspaceId: 'ws-alpha', binding: null });
     expect(store.getBinding('ws-alpha')).toBeNull();
+  });
+
+  it('forwards version.list / version.counts / activity.list without sessionId and preserves unified HTTP-200 envelope and error codes', async () => {
+    const { store, resolveWorkspace } = setupHost();
+    const versions = [
+      { id: '10010', name: 'v1.1', released: false, archived: false, overdue: false },
+    ];
+    const counts = {
+      issuesFixedCount: 12,
+      issuesUnresolvedCount: 3,
+      issuesResolvedCount: 9,
+      issuesAffectedCount: 1,
+    };
+    const activity = {
+      items: [
+        {
+          id: 'created:PROJ-1',
+          type: 'created',
+          issueKey: 'PROJ-1',
+          issueSummary: 'Sample',
+          timestamp: '2026-12-27T10:00:00.000+0800',
+        },
+      ],
+      nextStartAt: 15,
+      watermark: '2026-12-27T10:00:00.000+0800',
+      hasMore: false,
+    };
+
+    const listVersions = vi.fn(async (projectKey: string, opts?: unknown) => {
+      expect(projectKey).toBe('PROJ');
+      expect(opts).toEqual({ status: 'unreleased' });
+      return versions;
+    });
+    const getVersionCounts = vi.fn(async (versionId: string) => {
+      expect(versionId).toBe('10010');
+      return counts;
+    });
+    const getActivity = vi.fn(async (scope: unknown, opts?: unknown) => {
+      expect(scope).toEqual({ projectKey: 'PROJ' });
+      expect(opts).toEqual({ startAt: 0, maxIssues: 15, types: ['created'] });
+      return activity;
+    });
+    const stubCore = {
+      listVersions,
+      getVersionCounts,
+      getActivity,
+    } as unknown as JiraCore;
+    const deps = { core: stubCore, store, resolveWorkspace };
+
+    expect(await dispatchJiraApi('version.list', { projectKey: 'PROJ', status: 'unreleased' }, deps)).toEqual(versions);
+    expect(await dispatchJiraApi('version.counts', { versionId: '10010' }, deps)).toEqual(counts);
+    expect(
+      await dispatchJiraApi(
+        'activity.list',
+        { scope: { projectKey: 'PROJ' }, startAt: 0, maxIssues: 15, types: ['created'] },
+        deps,
+      ),
+    ).toEqual(activity);
+
+    // Unified HTTP-200 envelope via real request handler (no sessionId anywhere)
+    const callHttp = async (method: string, body: unknown, coreOverride?: JiraCore) => {
+      const req = new EventEmitter() as EventEmitter & { method: string; url: string };
+      req.method = 'POST';
+      req.url = `/jira/api/${method}`;
+      const chunks: string[] = [];
+      const res = {
+        statusCode: 0,
+        setHeader: () => {},
+        end: (payload: string) => chunks.push(payload),
+      };
+      const done = handleJiraHttpRequest(req as never, res as never, {
+        ...deps,
+        ...(coreOverride ? { core: coreOverride } : {}),
+      });
+      req.emit('data', Buffer.from(JSON.stringify(body)));
+      req.emit('end');
+      await done;
+      return {
+        statusCode: res.statusCode,
+        json: JSON.parse(chunks[0]) as {
+          ok: boolean;
+          value?: unknown;
+          error?: { code: string; message: string };
+        },
+      };
+    };
+
+    const okRes = await callHttp('version.counts', { versionId: '10010' });
+    expect(okRes.statusCode).toBe(200);
+    expect(okRes.json).toEqual({ ok: true, value: counts });
+
+    const failingCore = {
+      listVersions: vi.fn(async () => {
+        throw new JiraBridgeError('unauthorized', 'token expired');
+      }),
+    } as unknown as JiraCore;
+    const errRes = await callHttp('version.list', { projectKey: 'PROJ' }, failingCore);
+    expect(errRes.statusCode).toBe(200);
+    expect(errRes.json).toEqual({
+      ok: false,
+      error: { code: 'unauthorized', message: 'token expired' },
+    });
+  });
+
+  it('forwards the three new routes through real @jira-bridge/core with expected REST endpoints', async () => {
+    const urls: string[] = [];
+    const fetchMock = vi.fn<FetchLike>(async (url, init) => {
+      const u = String(url);
+      urls.push(u);
+      if (u === 'https://jira.example.com/rest/api/2/project/PROJ/versions') {
+        return jsonResponse([{ id: '10010', name: 'v1.0', released: false, archived: false, overdue: false }]);
+      }
+      if (u === 'https://jira.example.com/rest/api/2/version/10010/relatedIssueCounts') {
+        return jsonResponse({ issuesFixedCount: 10, issuesAffectedCount: 1 });
+      }
+      if (u === 'https://jira.example.com/rest/api/2/version/10010/unresolvedIssueCount') {
+        return jsonResponse(3);
+      }
+      if (u === 'https://jira.example.com/rest/api/2/search') {
+        expect((init?.body as string)).toContain('ORDER BY updated DESC');
+        return jsonResponse({
+          startAt: 0,
+          maxResults: 15,
+          total: 1,
+          issues: [],
+        });
+      }
+      throw new Error(`Unexpected URL: ${u}`);
+    });
+    const { store, core, resolveWorkspace } = setupHost(fetchMock);
+    const realDeps = { store, core, resolveWorkspace };
+
+    const versions = (await dispatchJiraApi(
+      'version.list',
+      { projectKey: 'PROJ', status: 'unreleased' },
+      realDeps,
+    )) as Array<{ id: string; name: string }>;
+    expect(versions).toMatchObject([{ id: '10010', name: 'v1.0' }]);
+
+    const counts = await dispatchJiraApi('version.counts', { versionId: '10010' }, realDeps);
+    expect(counts).toEqual({
+      issuesFixedCount: 10,
+      issuesUnresolvedCount: 3,
+      issuesResolvedCount: 7,
+      issuesAffectedCount: 1,
+    });
+
+    const activity = await dispatchJiraApi(
+      'activity.list',
+      { scope: { projectKey: 'PROJ' }, startAt: 0 },
+      realDeps,
+    );
+    expect(activity).toMatchObject({ items: [], nextStartAt: 0, hasMore: false });
+    expect(urls).toContain('https://jira.example.com/rest/api/2/project/PROJ/versions');
+    expect(urls).toContain('https://jira.example.com/rest/api/2/version/10010/relatedIssueCounts');
+    expect(urls).toContain('https://jira.example.com/rest/api/2/version/10010/unresolvedIssueCount');
+  });
+
+  it('registers and fully disposes all 20 tools on context teardown (C-04)', () => {
+    const { store, core, resolveWorkspace } = setupHost();
+    const registered = new Set<string>();
+    const disposers: Array<() => void> = [];
+    let disposeEffect: (() => void) | undefined;
+    const fakeCtx = {
+      tools: {
+        register: (tool: { name: string }) => {
+          registered.add(tool.name);
+          const dispose = () => registered.delete(tool.name);
+          disposers.push(dispose);
+          return dispose;
+        },
+      },
+      effect: (fn: () => () => void) => {
+        disposeEffect = fn();
+      },
+    };
+    registerJiraTools(fakeCtx as never, { core, store, resolveWorkspace });
+    expect(registered.size).toBe(20);
+    expect(disposers).toHaveLength(20);
+    expect(disposeEffect).toBeTypeOf('function');
+    disposeEffect!();
+    expect(registered.size).toBe(0);
   });
 });

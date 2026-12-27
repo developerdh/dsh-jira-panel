@@ -7,6 +7,7 @@ import {
   normalizeBaseUrl,
   toJiraBridgeError,
   validateConnectionConfig,
+  type ActivityEventType,
   type CoreContext,
   type JiraCore,
   type JiraQueryScope,
@@ -131,7 +132,7 @@ export async function dispatchJiraApi(
       return store.updateBinding(workspaceId, binding);
     }
 
-    // ── Explicit Jira Query & Metadata (all 11 routes exempt from sessionId) ──
+    // ── Explicit Jira Query & Metadata (all 18 config/metadata/query routes exempt from sessionId) ──
     case 'query.search': {
       const rawScope = (body.scope ?? {}) as WorkspaceBinding;
       const cleanScope: JiraQueryScope = {
@@ -238,6 +239,33 @@ export async function dispatchJiraApi(
     case 'issue.transitions.get':
       return core.getTransitions(
         String(body.key ?? ''),
+        coreCtxFor(store, body.connection),
+      );
+
+    case 'version.list':
+      return core.listVersions(
+        String(body.projectKey ?? ''),
+        body.status
+          ? { status: body.status as 'unreleased' | 'released' | 'archived' | 'all' }
+          : undefined,
+        coreCtxFor(store, body.connection),
+      );
+
+    case 'version.counts':
+      return core.getVersionCounts(
+        String(body.versionId ?? ''),
+        coreCtxFor(store, body.connection),
+      );
+
+    case 'activity.list':
+      return core.getActivity(
+        (body.scope ?? {}) as JiraQueryScope,
+        {
+          ...(body.startAt !== undefined ? { startAt: body.startAt as number } : {}),
+          ...(body.maxIssues !== undefined ? { maxIssues: body.maxIssues as number } : {}),
+          ...(body.maxEvents !== undefined ? { maxEvents: body.maxEvents as number } : {}),
+          ...(body.types !== undefined ? { types: body.types as ActivityEventType[] } : {}),
+        },
         coreCtxFor(store, body.connection),
       );
 

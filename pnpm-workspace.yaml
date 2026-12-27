@@ -1,6 +1,9 @@
 overrides:
   "@deepseek-ai/cordis": "4.0.4"
   "@deepseek-ai/schemastery": "3.18.4"
+  # 本地联调专用：指向同工作区 bridge 仓刚构建的 @jira-bridge/core@0.1.1；
+  # 不改变 package.json 中精确的发布依赖声明，正式发版前移除本 override。
+  "@jira-bridge/core": "file:../jira-bridge/packages/core"
 
 onlyBuiltDependencies:
   - esbuild
@@ -8,7 +11,7 @@ onlyBuiltDependencies:
 allowBuilds:
   esbuild: true
 
-# pnpm 12 默认 minimumReleaseAge=1440 分钟；仅对刚发布的 0.1.0 豁免，
+# pnpm 12 默认 minimumReleaseAge=1440 分钟；仅对刚发布的 0.1.1 豁免，
 # 待发布满 24 小时后可移除本项。
 minimumReleaseAgeExclude:
-  - "@jira-bridge/core@0.1.0"
+  - "@jira-bridge/core@0.1.1"
