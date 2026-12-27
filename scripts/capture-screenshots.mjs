@@ -127,12 +127,22 @@ function App() {
       }, 80);
       return () => clearInterval(timer);
     }
-    if (scene === 'settings-overlay') {
+    if (scene === 'releases') {
       const timer = setInterval(() => {
-        const btn = document.querySelector('.jira_settingsBtn, [aria-label*="设置"]');
-        if (btn) {
+        const tab = document.querySelector('[data-dsh-jira-panel-tab="releases"]');
+        if (tab) {
           clearInterval(timer);
-          btn.click();
+          tab.click();
+        }
+      }, 80);
+      return () => clearInterval(timer);
+    }
+    if (scene === 'activity') {
+      const timer = setInterval(() => {
+        const tab = document.querySelector('[data-dsh-jira-panel-tab="activity"]');
+        if (tab) {
+          clearInterval(timer);
+          tab.click();
         }
       }, 80);
       return () => clearInterval(timer);
@@ -230,7 +240,9 @@ const DEMO_ISSUES = [
     created: '2026-12-21T11:00:00.000+0800',
     updated: '2026-12-25T16:12:00.000+0800',
     labels: ['workspace', 'ux'],
-    fields: {},
+    fields: {
+      fixVersions: { id: 'fixVersions', name: '修复版本', custom: false, schemaType: 'array', value: ['v2.4.0'] },
+    },
   },
   {
     key: 'DEMO-106',
@@ -243,7 +255,9 @@ const DEMO_ISSUES = [
     created: '2026-12-20T15:30:00.000+0800',
     updated: '2026-12-25T11:20:00.000+0800',
     labels: ['core'],
-    fields: {},
+    fields: {
+      fixVersions: { id: 'fixVersions', name: '修复版本', custom: false, schemaType: 'array', value: ['v2.5.0'] },
+    },
   },
   {
     key: 'DEMO-105',
@@ -256,7 +270,9 @@ const DEMO_ISSUES = [
     created: '2026-12-19T10:00:00.000+0800',
     updated: '2026-12-24T19:05:00.000+0800',
     labels: ['mcp', 'security'],
-    fields: {},
+    fields: {
+      fixVersions: { id: 'fixVersions', name: '修复版本', custom: false, schemaType: 'array', value: ['v2.3.1'] },
+    },
   },
   {
     key: 'DEMO-104',
@@ -269,7 +285,9 @@ const DEMO_ISSUES = [
     created: '2026-12-18T09:40:00.000+0800',
     updated: '2026-12-23T17:45:00.000+0800',
     labels: ['security', 'wiki'],
-    fields: {},
+    fields: {
+      fixVersions: { id: 'fixVersions', name: '修复版本', custom: false, schemaType: 'array', value: ['v2.3.1'] },
+    },
   },
   {
     key: 'DEMO-103',
@@ -315,6 +333,108 @@ const DEMO_COMMENTS = [
     bodyFormat: 'wiki',
     created: '2026-12-25T18:38:00.000+0800',
     updated: '2026-12-25T18:38:00.000+0800',
+  },
+];
+
+const DEMO_VERSIONS = [
+  {
+    id: '20400',
+    name: 'v2.4.0',
+    released: false,
+    archived: false,
+    overdue: false,
+    description: '认证超时稳定性优化、发布版本与活动日志面板上线。',
+    startDate: '2026-12-10',
+    releaseDate: '2026-12-30',
+  },
+  {
+    id: '20500',
+    name: 'v2.5.0',
+    released: false,
+    archived: false,
+    overdue: false,
+    description: '多工作区 JQL 模板与本地预校验增强。',
+    startDate: '2026-12-20',
+    releaseDate: '2027-01-18',
+  },
+  {
+    id: '20301',
+    name: 'v2.3.1',
+    released: true,
+    archived: false,
+    overdue: false,
+    description: 'MCP 会话保护与 Wiki 白名单渲染安全加固。',
+    startDate: '2026-11-28',
+    releaseDate: '2026-12-12',
+  },
+  {
+    id: '20200',
+    name: 'v2.2.0',
+    released: true,
+    archived: true,
+    overdue: false,
+    description: '历史归档版本。',
+    startDate: '2026-10-01',
+    releaseDate: '2026-10-31',
+  },
+];
+
+const DEMO_VERSION_COUNTS = {
+  '20400': { issuesFixedCount: 14, issuesUnresolvedCount: 5, issuesResolvedCount: 9, issuesAffectedCount: 2 },
+  '20500': { issuesFixedCount: 8, issuesUnresolvedCount: 6, issuesResolvedCount: 2, issuesAffectedCount: 1 },
+  '20301': { issuesFixedCount: 19, issuesUnresolvedCount: 0, issuesResolvedCount: 19, issuesAffectedCount: 3 },
+  '20200': { issuesFixedCount: 12, issuesUnresolvedCount: 0, issuesResolvedCount: 12, issuesAffectedCount: 0 },
+};
+
+const DEMO_ACTIVITY = [
+  {
+    id: 'act-1',
+    type: 'comment',
+    issueKey: 'DEMO-108',
+    issueSummary: 'OAuth 回调超时偶发导致会话失效',
+    timestamp: new Date(Date.now() - 25 * 60 * 1000).toISOString(),
+    author: { id: 'u4', name: 'wangmin', displayName: 'Wang Min' },
+    body: '回归测试已覆盖 15s/30s 边界场景，合入 v2.4.0 后继续观察 24 小时。',
+  },
+  {
+    id: 'act-2',
+    type: 'change',
+    issueKey: 'DEMO-108',
+    issueSummary: 'OAuth 回调超时偶发导致会话失效',
+    timestamp: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+    author: { id: 'u1', name: 'linwei', displayName: 'Lin Wei' },
+    fields: ['status', 'fixVersions'],
+    changes: [
+      { field: 'status', from: '待处理', to: '进行中' },
+      { field: 'fixVersions', from: '', to: 'v2.4.0' },
+    ],
+  },
+  {
+    id: 'act-3',
+    type: 'created',
+    issueKey: 'DEMO-107',
+    issueSummary: '支持工作区级 JQL 自定义筛选与持久化',
+    timestamp: new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString(),
+    author: { id: 'u2', name: 'chenyu', displayName: 'Chen Yu' },
+  },
+  {
+    id: 'act-4',
+    type: 'change',
+    issueKey: 'DEMO-106',
+    issueSummary: '为状态流转工具补充必填字段本地预校验',
+    timestamp: new Date(Date.now() - 26 * 60 * 60 * 1000).toISOString(),
+    author: { id: 'u3', name: 'zhoukai', displayName: 'Zhou Kai' },
+    fields: ['assignee'],
+    changes: [{ field: 'assignee', from: 'Lin Wei', to: 'Zhou Kai' }],
+  },
+  {
+    id: 'act-5',
+    type: 'comment',
+    issueKey: 'DEMO-105',
+    issueSummary: 'MCP Streamable HTTP 会话上限与 503 降级保护',
+    timestamp: new Date(Date.now() - 29 * 60 * 60 * 1000).toISOString(),
+    author: { id: 'u1', name: 'linwei', displayName: 'Lin Wei' },
+    body: '已压测通过并发上限保护与 503 优雅降级逻辑。',
   },
 ];
 
@@ -377,6 +497,19 @@ const apiResponses = {
     { id: '4', name: 'Epic' },
   ],
   'myself': { id: 'u1', name: 'linwei', displayName: 'Lin Wei', emailAddress: 'linwei@example.com' },
+  'version.list': {
+    items: DEMO_VERSIONS.filter((v) => !v.released && !v.archived),
+    total: 2,
+    startAt: 0,
+    maxResults: 50,
+    hasMore: false,
+  },
+  'activity.list': {
+    items: DEMO_ACTIVITY,
+    nextStartAt: 5,
+    watermark: '2026-12-27T12:00:00.000Z',
+    hasMore: false,
+  },
 };
 
 const html = `<!doctype html>
@@ -432,9 +565,31 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname.startsWith('/jira/api/')) {
     const method = url.pathname.slice('/jira/api/'.length);
-    const val = apiResponses[method];
-    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ ok: true, value: val ?? {} }));
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      let body = {};
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      } catch {
+        body = {};
+      }
+      let val = apiResponses[method];
+      if (method === 'version.list') {
+        const st = body.status || 'unreleased';
+        const items = DEMO_VERSIONS.filter((v) => {
+          if (st === 'all') return true;
+          if (st === 'archived') return v.archived;
+          if (st === 'released') return v.released && !v.archived;
+          return !v.released && !v.archived;
+        });
+        val = { items, total: items.length, startAt: 0, maxResults: 50, hasMore: false };
+      } else if (method === 'version.counts') {
+        val = DEMO_VERSION_COUNTS[body.versionId] || { issuesFixedCount: 0, issuesUnresolvedCount: 0, issuesResolvedCount: 0, issuesAffectedCount: 0 };
+      }
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: true, value: val ?? {} }));
+    });
     return;
   }
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
@@ -452,8 +607,8 @@ const chromePath = fs.existsSync('C:\\Program Files\\Google\\Chrome\\Application
 const shots = [
   ['issues', '01-issues-list.png'],
   ['detail', '02-issue-detail.png'],
-  ['settings-overlay', '03-settings-overlay.png'],
-  ['settings-page', '04-settings-page.png'],
+  ['releases', '03-releases.png'],
+  ['activity', '04-activity.png'],
 ];
 
 for (const [scene, filename] of shots) {

@@ -15,6 +15,9 @@
   - 未绑定工作区时不查询、不展示记录，并提供内联绑定表单；全面板严格只读，仅提供 Jira 外链跳转（C-05、C-14）。
 - **AI 工具（host 半）**：注册 [`@jira-bridge/core`](https://github.com/developerdh/jira-bridge) 的 17 个 `jira_*` 工具（JQL 搜索、Issue 详情与评论、带必填字段校验的状态流转、指派，用户/项目/状态/字段/问题类型/创建元数据只读查询，以及版本列表/版本计数/活动流查询）和 3 个工作区绑定工具（`jira_panel_get_binding`、`jira_panel_bind`、`jira_panel_unbind`）。写操作或绑定更新成功后自动刷新面板。
 - **连接与凭据隔离**：Jira PAT（Bearer Token）统一交由 dsh 凭据服务管理（credential-ref），配置与日志不落明文；client 半仅通过 `/jira/api/*` POST 路由通信，不直接接触 Token。
+- **AI 工具返回脱敏（含已知边界）**：`@jira-bridge/core` 在工具返回（如 `jira_get_issue`、`jira_get_comments`、`jira_get_activity` 等）送入 AI 上下文前，会递归执行敏感信息脱敏并替换为占位标记（`[REDACTED:...]`）：
+  - **已覆盖规则**：当前已知 Jira PAT（`[REDACTED:JIRA_PAT]`）、PEM 私钥（`[REDACTED:PRIVATE_KEY]`）、`Authorization` 请求头与 JWT、URI/JDBC 连接串内嵌密码、常见平台密钥前缀（AWS、阿里云、GitHub、GitLab、`sk-` API Key、Slack），以及高置信度中英文键值凭据（`password`/`passwd`/`pwd`/`secret`/`api_key`/`密码`/`口令`/`密钥`/`秘钥` 等，及长度 ≥ 8 的 `token`/`令牌` 键值）。
+  - **已知限制 / 缺陷**：仅面向高置信度文本模式，**无法识别**无关键词标记的裸密码、变形/编码写法或图片与附件文件内容中的敏感信息；为避免误伤，会跳过常见占位符（如 `null`、`xxx`、`${VAR}`、`<token>`、`暂无`）、过短值（一般键值 < 2 字符、`token` 键值 < 8 字符、已知 PAT < 6 字符）以及 `id`/`key`/`created`/`updated` 等不可变元数据字段；附件 `content` URL 仅脱敏已知 PAT 与 URI 内嵌密码。该脱敏仅作用于 AI 工具输出，不修改 Jira 原始数据，**侧边栏只读面板展示的仍为 Jira 原始文本**。
 - **三处同源配置页**：① 宿主设置页分区；② 插件管理页配置槽位（`plugins.bundle.config` / `plugins.row.config`）；③ 面板头部齿轮覆盖层。连接配置与工作区绑定写入分离并串行化，避免并发覆盖。
 - **快捷键**：命令 `jira.panel`（切换 Jira 面板）；桌面端默认 `Ctrl+Alt+K`（macOS `Cmd+Alt+K`），Web 端默认不绑键（避免与宿主内置 `session.search` 冲突）。当右侧栏已展开且当前激活的是 Jira 页签时，再按一次会折叠收起右侧栏（保留页签状态）。所有端均可在「设置 → 快捷键」中自定义绑定；若默认键位与其他命令冲突，插件会自动回退为无默认键位注册以确保改键入口可用。
 
@@ -24,9 +27,9 @@
 |---|---|
 | ![Issue 列表](./assets/screenshots/01-issues-list.png) | ![Issue 详情](./assets/screenshots/02-issue-detail.png) |
 
-| 面板内设置覆盖层 | 宿主设置页配置卡片 |
+| 发布版本（状态筛选 / 计数进度 / 层级钻取） | 活动日志（按日期分组时间线 / 筛选胶囊） |
 |---|---|
-| ![面板内设置覆盖层](./assets/screenshots/03-settings-overlay.png) | ![设置页配置卡片](./assets/screenshots/04-settings-page.png) |
+| ![发布版本](./assets/screenshots/03-releases.png) | ![活动日志](./assets/screenshots/04-activity.png) |
 
 ## 安装
 
