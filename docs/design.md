@@ -25,7 +25,7 @@ dsh 插件壳仅依赖 `@jira-bridge/core`，负责 dsh 运行时接入、工作
 | 快捷键 | 命令 `jira.panel`，语义键 `K`：桌面 `primary+K`、Web `primary+alt+K`，与已装插件隔离 | — |
 
 - 槽位注册不等待、不重试：可用即注册，不可用记录 `warn` 并放弃该入口注册，不抛未捕获异常、不影响其它入口。已核实的宿主槽位 API 签名见 `docs/reference-facts.md`。
-- 面板头部齿轮打开覆盖层，复用同一 `SettingsCard`。
+- 面板头部齿轮打开覆盖层，复用同一 `SettingsCard`；顶栏「修改绑定」打开 `InlineBindingForm` 弹窗，写入仍统一经 `bindings.update`（C-10），保存后立即更新本地 `binding` 并通过 `contextKey` 重置与 `refreshSignal` 通知各视图，取消不写回。
 - 样式：单文件 CSS + 构建期改写为自执行 JS 注入 `<style data-plugin="dsh-jira-panel">`；`:root` 浅色与 `body[data-ds-dark-theme]` 深色 token 覆盖；`jira_` 类名前缀与 `data-dsh-jira-panel-*` 属性；浮层不透明基底；wiki 渲染内容需覆盖标题、粗体、代码块、链接、列表样式。
 
 ## 工作区绑定（仅 dsh 壳概念）
@@ -46,12 +46,14 @@ type WorkspaceBindingMap = Record<string, WorkspaceBinding>;  // workspaceId -> 
 
 - 面板内页签：本壳在右侧栏面板里自建紧凑页签条（横向排列、选中态下划线/胶囊），不采用铺满整行的多 tab 布局；这不是宿主槽位。
 - tab 列表为轻量结构，每项自带 `id`/`label`/`render` 与可选 `resolveExternalUrl`，共享 `PanelQueryContext`（当前工作区、绑定 scope、连接、刷新令牌、`isActive`、`probeSignal` 与子上下文上报）。固定顺序注册 `issues`（Issues）→ `releases`（发布版本）→ `activity`（活动日志）三页签：`panelHost` 维护 `mountedTabs`，首次激活时懒挂载、切页通过显隐保活不卸载；`isActive` 为 false 时暂停定时轮询；切回已挂载页签且距上次隐藏达到 `refreshIntervalMs` 时递增 `probeSignal` 触发一次静默后台探测；工作区/绑定/连接变更时通过 `resetKey` 全量重置并回收内存状态。
+- 面板头部采用两行结构：第 1 行承载共享项目上下文（`single` / `multiple` / `none` 三态、`customLabel` 优先、`10em` 截断与全称 Tooltip、KEY / `[首KEY +N]` 聚合胶囊与 `[JQL]` 胶囊）及「修改绑定」/外部打开/设置全局操作；第 2 行为独立标签栏与最右侧固定「刷新」按钮。各标签内部不再重复渲染同名子标题、上下文胶囊或内置刷新按钮。
+- 刷新令牌按 `activeTab` 隔离（`refreshVersionByTab` + `loadingByTab`），第 2 行刷新按钮仅递增当前激活标签的 `tabRefreshSignal` 并展示其 loading 态；全局 `refreshSignal`（AI 写、绑定成功、设置关闭）继续供非活动标签使用，活动日志仍刻意忽略全局 `refreshSignal`。
 - `IssueListView` 为 `issues` 与 `releases` L2 共用的只读列表组件：支持自定义基础 scope、`fixVersions` 系统字段徽章、筛选栏初始展开/折叠与右上角筛选图标 + 生效条件数徽标、分页及只读 `IssueDetailView` 钻取。
-- `releases` 页签：L1 版本列表（默认「未发布」，有限并发 4 拉取 `version.counts`）、L2 版本下 Issue 列表（`project = "<KEY>" AND fixVersion = <versionId>`，筛选栏默认折叠、纯图标返回 + 悬浮提示）、L3 只读详情；JQL 绑定按词法解析结果分三态（单项目提示、多项目下拉、无法解析时「在 JQL 中补充项目」经 `bindings.update` 写回或「改为项目绑定」）；顶部外链随 L1/L2/L3 动态解析。
+- `releases` 页签：强单项目视图，L1 版本列表（默认「未发布」，有限并发 4 拉取 `version.counts`）与状态筛选同处筛选条，多项目上下文在筛选条左侧提供目标项目 `<select>`（默认首项，列表变化自动重置）；无项目/未绑定态展示指向顶栏「修改绑定」的空态引导及经 `bindings.update` 的直接入口且不发起查询；L2 版本下 Issue 列表（`project = "<KEY>" AND fixVersion = <versionId>`，筛选栏默认折叠、纯图标返回 + 悬浮提示）、L3 只读详情；顶部外链随 L1/L2/L3 动态解析。
 - `activity` 页签：纯内存水位缓冲（`emittedIds`/`bufferEvents`/`watermark`/`nextStartAt`/`hasMore`），手动「加载更多」严格按时间降序发射 `>= watermark` 条目、本批不足 15 条时自动续拉最多 2 批、`hasMore === false` 时冲刷缓冲区；仅手动刷新、可见页签定时探测与切回超时探测拉取首页，不响应 AI 写工具 `refreshSignal`；顶部首批平滑合并，已下滚或翻批时浮出「有 N 条新活动，点击刷新」提示条；副标题右侧不显示探测间隔文案。
 - 列表与详情的 loading/error/empty 与刷新统一封装，避免重复实现。
 - `issues` tab：
-  - 顶部：绑定来源（工作区名 · 项目 KEY 或 JQL）、刷新、会话切换。
+  - 顶部共享上下文与刷新已提升至两行头部，内容区直接以筛选条起始。
   - 列表行与排序分页：列表查询默认仅拉取 9 项轻量字段（不含 `description`/`attachment`），默认按 `updated` 降序展示当前页，默认每页 30 条，面板内提供分页控制与用户可调页大小（不固定死页大小，工作区/绑定变更重置回第 1 页，从详情返回保留当前页码与页大小，轮询仅重拉当前页）；列表行展示状态点 + Key + Summary + 状态/类型/优先级 + 指派人 + 更新时间；状态点按 `statusCategory` 着色（`UNKNOWN` 中性色），自定义字段经 `/field` 映射按需扩展、不写死 `customfield_*`。
   - 点击行钻取**只读详情**：描述（`descriptionFormat`）、评论（`bodyFormat`）以及 `Issue.fields` 中的文本类扩展/自定义字段（含 `environment`）均经**自研轻量 wiki→受限 HTML 转换 + 固定白名单**渲染：允许标签 `p`/`br`/`h1`~`h6`/`strong`/`em`/`del`/`code`/`pre`/`ul`/`ol`/`li`/`blockquote`/`a`，仅 `a[href]` 且协议限 `http`/`https` 并附 `target="_blank"` 与 `rel="noopener noreferrer"`；禁止 `<img>`、`script`/`style`/`iframe`、`on*`、`style`/`class`、`javascript:`/`data:`/`vbscript:`/`file:`；未识别 wiki 语法按转义纯文本输出。
   - 扩展与自定义字段区：详情页直接消费 `Issue.fields`（自描述 `IssueFieldValue`：含 `name`/`schemaType`/`value`）展示非空自定义字段与 8 个非空扩展系统字段；超长文本默认折叠并提供「展开/收起」按钮，未识别复杂对象值按安全转义纯文本截断展示。

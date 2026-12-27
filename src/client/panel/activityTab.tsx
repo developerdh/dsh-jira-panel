@@ -50,6 +50,7 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
     refreshIntervalMs,
     probeSignal = 0,
     onSubContextChange,
+    onLoadingChange,
   } = queryCtx;
 
   const bindingKey = useMemo(() => (binding ? JSON.stringify(binding) : ''), [binding]);
@@ -76,6 +77,7 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
   const bufferRef = useRef(buffer);
   bufferRef.current = buffer;
   const lastProbeSignalRef = useRef(probeSignal);
+  const lastTabRefreshSignalRef = useRef(queryCtx.tabRefreshSignal ?? 0);
 
   // Report sub-context for top-bar external link
   useEffect(() => {
@@ -280,6 +282,22 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
     [connectionName],
   );
 
+  // Active-tab second-row refresh: non-silent reload of the current activity view only
+  const tabRefreshSignal = queryCtx.tabRefreshSignal ?? 0;
+  useEffect(() => {
+    if (tabRefreshSignal === lastTabRefreshSignalRef.current) return;
+    lastTabRefreshSignalRef.current = tabRefreshSignal;
+    if (detailKey !== null) {
+      void loadDetail(detailKey);
+    } else {
+      void loadInitial();
+    }
+  }, [tabRefreshSignal, detailKey, loadInitial, loadDetail]);
+
+  useEffect(() => {
+    onLoadingChange?.(loading || detailLoading);
+  }, [loading, detailLoading, onLoadingChange]);
+
   // Restore scroll position after returning from read-only detail
   useEffect(() => {
     if (detailKey === null && scrollRef.current) {
@@ -388,48 +406,6 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
 
   return (
     <div className="jira_activityTab" data-dsh-jira-panel-activity="">
-      <div className="jira_activityHeader">
-        <div className="jira_bindingTitleRow">
-          <span className="jira_bindingTitle">活动日志</span>
-          {projectKey && <span className="jira_projectKeyPill">{projectKey}</span>}
-        </div>
-        <div className="jira_bindingHeaderActions">
-          <JiraTooltip content={loading ? '正在刷新…' : '刷新活动'} side="bottom">
-            <button
-              type="button"
-              className={loading ? 'jira_iconBtn jira_iconBtnBusy' : 'jira_iconBtn'}
-              aria-label="刷新活动"
-              disabled={loading}
-              onClick={() => void loadInitial()}
-            >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                className={loading ? 'jira_spin' : undefined}
-                aria-hidden="true"
-              >
-                <path
-                  d="M21 12a9 9 0 1 1-2.64-6.36L21 8"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d="M21 3v5h-5"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </button>
-          </JiraTooltip>
-        </div>
-      </div>
-
       {/* Subtitle: pill filters on the left, right side intentionally has NO polling interval text */}
       <div className="jira_activitySubtitle" data-dsh-jira-panel-activity-filters="">
         <div className="jira_activityPills">

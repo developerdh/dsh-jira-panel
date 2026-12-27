@@ -17,7 +17,10 @@ export interface PanelQueryContext {
   visible: boolean;
   isActive?: boolean;
   refreshIntervalMs: number;
+  /** Global signal from AI writes / bind success / settings close (activity tab ignores it). */
   refreshSignal: number;
+  /** Per-tab signal incremented only by the active tab's second-row refresh button. */
+  tabRefreshSignal?: number;
   /** Incremented only when a hidden tab is reactivated after >= refreshIntervalMs. */
   probeSignal?: number;
   tabSubContext?: TabSubContext;

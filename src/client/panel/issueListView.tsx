@@ -11,7 +11,6 @@ import {
   type IssueDto,
   type IssueTypeDto,
   type PageDto,
-  type ProjectDto,
   type StatusDto,
   type WorkspaceBinding,
 } from '../api.js';
@@ -29,19 +28,16 @@ import {
   formatDateTime,
   issueTypeBadgeClass,
   priorityBadgeClass,
-  resolveBindingHeader,
   statusBadgeClass,
 } from '../formatters.js';
 import {
   CopyIconButton,
-  JiraModalDialog,
   JiraMultiSelect,
   JiraPanelLoadingOverlay,
   JiraSelect,
   JiraTooltip,
   type JiraSelectOption,
 } from '../ui/primitives.js';
-import { InlineBindingForm } from './inlineBindingForm.js';
 import { buildIssueBrowseUrl, IssueDetailView } from './issueDetailView.js';
 import { createRequestChannel } from './requestGuard.js';
 import type { PanelQueryContext } from './tabs.js';
@@ -95,7 +91,6 @@ export interface IssueListViewProps {
   initialFilterCollapsed?: boolean;
   showFilterToggle?: boolean;
   showRefreshButton?: boolean;
-  showBindingEdit?: boolean;
   statusesProjectKey?: string;
   emptyText?: string;
   showFixVersions?: boolean;
@@ -114,8 +109,7 @@ export function IssueListView(props: IssueListViewProps) {
     renderHeader,
     initialFilterCollapsed = false,
     showFilterToggle = true,
-    showRefreshButton = true,
-    showBindingEdit = true,
+    showRefreshButton = false,
     statusesProjectKey,
     emptyText,
     showFixVersions = true,
@@ -125,7 +119,6 @@ export function IssueListView(props: IssueListViewProps) {
 
   const {
     workspaceId,
-    workspaceName,
     sessionId,
     binding,
     connectionName,
@@ -134,14 +127,14 @@ export function IssueListView(props: IssueListViewProps) {
     isActive = visible,
     refreshIntervalMs,
     refreshSignal,
+    tabRefreshSignal = 0,
     probeSignal = 0,
-    onBindingChanged,
+    onLoadingChange,
   } = queryCtx;
 
   const [page, setPage] = useState(1);
   const [pageInput, setPageInput] = useState('1');
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  const [projects, setProjects] = useState<ProjectDto[]>([]);
   const [statuses, setStatuses] = useState<StatusDto[]>([]);
   const [issueTypes, setIssueTypes] = useState<IssueTypeDto[]>([]);
   const [keywordInput, setKeywordInput] = useState('');
@@ -159,11 +152,10 @@ export function IssueListView(props: IssueListViewProps) {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
 
-  const [editingBinding, setEditingBinding] = useState(false);
-
   const listChannelRef = useRef(createRequestChannel());
   const detailChannelRef = useRef(createRequestChannel());
   const lastRefreshSignalRef = useRef(refreshSignal);
+  const lastTabRefreshSignalRef = useRef(tabRefreshSignal);
   const lastProbeSignalRef = useRef(probeSignal);
 
   // Scroll-aware filter collapse refs (anti-jitter cooldown + focus guard)
@@ -174,22 +166,6 @@ export function IssueListView(props: IssueListViewProps) {
 
   const bindingKey = useMemo(() => (binding ? JSON.stringify(binding) : ''), [binding]);
   const scopeKey = useMemo(() => JSON.stringify(scope), [scope]);
-
-  // Fetch project catalog once per connection so header displays Project Name + Key
-  useEffect(() => {
-    if (!binding) return;
-    let active = true;
-    const ctrl = new AbortController();
-    listProjects(connectionName, ctrl.signal)
-      .then((list) => {
-        if (active) setProjects(list);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-      ctrl.abort();
-    };
-  }, [connectionName, Boolean(binding)]);
 
   // Fetch filter dropdown metadata (statuses + issue types) for current scope
   useEffect(() => {
@@ -244,7 +220,6 @@ export function IssueListView(props: IssueListViewProps) {
     setDetailComments([]);
     setDetailError(null);
     setListDirty(false);
-    setEditingBinding(false);
     if (!workspaceId || !binding) {
       setListData(null);
       setListError(null);
@@ -429,6 +404,24 @@ export function IssueListView(props: IssueListViewProps) {
       void loadList(page, pageSize, filter, { silent: true });
     }
   }, [refreshSignal, selectedKey, workspaceId, binding, page, pageSize, filterKey, loadDetail, loadList]);
+
+  // Active-tab second-row refresh: only this tab's token changes, and loading is shown
+  useEffect(() => {
+    if (tabRefreshSignal === lastTabRefreshSignalRef.current) return;
+    lastTabRefreshSignalRef.current = tabRefreshSignal;
+
+    if (selectedKey !== null) {
+      setListDirty(true);
+      void loadDetail(selectedKey);
+    } else if (workspaceId && binding) {
+      void loadList(page, pageSize, filter);
+    }
+  }, [tabRefreshSignal, selectedKey, workspaceId, binding, page, pageSize, filterKey, loadDetail, loadList]);
+
+  // Report loading state to the panel host's second-row refresh button
+  useEffect(() => {
+    onLoadingChange?.(listLoading || detailLoading);
+  }, [listLoading, detailLoading, onLoadingChange]);
 
   const handleListScroll = (e: UIEvent<HTMLDivElement>) => {
     const scrollTop = e.currentTarget.scrollTop;
@@ -643,8 +636,6 @@ export function IssueListView(props: IssueListViewProps) {
   const items = listData?.items ?? [];
   const total = listData?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const headerInfo = resolveBindingHeader(binding, projects, items);
-  const wsDisplay = workspaceName ?? workspaceId;
 
   const commitPageJump = () => {
     const parsed = parseTargetPage(pageInput, totalPages);
@@ -658,63 +649,6 @@ export function IssueListView(props: IssueListViewProps) {
     }
   };
 
-  const defaultHeader = (
-    <div className="jira_bindingHeader">
-      <div className="jira_bindingTitleRow">
-        <JiraTooltip
-          content={headerInfo.primaryTitle}
-          side="bottom"
-          className="jira_tooltipAnchorTitle"
-        >
-          <span className="jira_bindingTitle">{headerInfo.primaryTitle}</span>
-        </JiraTooltip>
-        {headerInfo.projectKeyBadge && (
-          <span className="jira_projectKeyPill">{headerInfo.projectKeyBadge}</span>
-        )}
-        {headerInfo.isJql && (
-          <JiraTooltip content={headerInfo.jqlTooltip ?? binding?.jql ?? ''} side="bottom">
-            <span className="jira_badge jira_badgeJql">JQL</span>
-          </JiraTooltip>
-        )}
-        <span className="jira_headerSep" aria-hidden="true">
-          ·
-        </span>
-        <JiraTooltip
-          content={`当前工作区：${wsDisplay}`}
-          side="bottom"
-          className="jira_tooltipAnchorWs"
-        >
-          <span className="jira_bindingWorkspace">{wsDisplay}</span>
-        </JiraTooltip>
-      </div>
-
-      <div className="jira_bindingHeaderActions">
-        {showFilterToggle && filterToggleButton}
-        {showRefreshButton && refreshButton}
-        {showBindingEdit && (
-          <JiraTooltip content="修改绑定" side="bottom">
-            <button
-              type="button"
-              className={editingBinding ? 'jira_iconBtn jira_iconBtnActive' : 'jira_iconBtn'}
-              aria-label="修改绑定"
-              onClick={() => setEditingBinding(true)}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="M12 20h9M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </button>
-          </JiraTooltip>
-        )}
-      </div>
-    </div>
-  );
-
   return (
     <div
       className="jira_issuesTab"
@@ -724,11 +658,18 @@ export function IssueListView(props: IssueListViewProps) {
       {renderHeader
         ? renderHeader({
             filterToggle: filterToggleButton,
-            refreshButton,
+            refreshButton: showRefreshButton ? refreshButton : null,
             activeFilterCount,
             listLoading,
           })
-        : defaultHeader}
+        : showFilterToggle || showRefreshButton
+          ? (
+            <div className="jira_bindingHeaderActions" data-dsh-jira-panel-list-actions="">
+              {showFilterToggle ? filterToggleButton : null}
+              {showRefreshButton ? refreshButton : null}
+            </div>
+          )
+          : null}
 
       {/* Scroll-collapsible filter bar (Issues expanded, Releases L2 collapsed by default) */}
       <div
@@ -1107,25 +1048,6 @@ export function IssueListView(props: IssueListViewProps) {
         </div>
       </div>
 
-      {/* Modal dialog for editing workspace binding regardless of scroll position */}
-      <JiraModalDialog
-        open={editingBinding}
-        title="修改工作区绑定"
-        onClose={() => setEditingBinding(false)}
-        dataAttr="data-dsh-jira-panel-binding-dialog"
-      >
-        <InlineBindingForm
-          workspaceId={workspaceId ?? ''}
-          sessionId={sessionId}
-          initialBinding={binding}
-          embeddedInModal
-          onSaved={(next) => {
-            setEditingBinding(false);
-            onBindingChanged(next);
-          }}
-          onCancel={() => setEditingBinding(false)}
-        />
-      </JiraModalDialog>
     </div>
   );
 }

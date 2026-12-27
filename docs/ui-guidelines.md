@@ -1,12 +1,13 @@
 # 界面规范（UI Guidelines）
 
-本规范规定 `dsh-jira-panel` Web 界面（设置页分区、插件管理页配置、面板内设置覆盖层、右侧栏 Issue 列表与只读详情视图）的布局、视觉令牌、组件与交互约束。新增或修改界面时应遵循本规范；确需调整时先更新本规范再改代码。
+本规范规定 `dsh-jira-panel` Web 界面（设置页分区、插件管理页配置、面板内设置覆盖层、右侧栏两行头部/标签栏、Issue 列表与只读详情视图）的布局、视觉令牌、组件与交互约束。新增或修改界面时应遵循本规范；确需调整时先更新本规范再改代码。
 
 ## 1. 隔离与样式组织
 
 - 所有类名统一使用 `jira_` 前缀，数据属性使用 `data-dsh-jira-panel-*`，避免与宿主及其他已装插件冲突（C-11）。
 - 样式集中维护在 `src/client/jira.module.css`，构建期由 `scripts/build-client.mjs` 注入 `<style data-plugin="dsh-jira-panel">`。
 - 尺寸、列宽与响应式阈值统一写在 CSS 中，TSX 内不散落硬编码视觉常量。
+- 面板头部与标签栏由 `src/client/panel/panelHeader.tsx` 渲染，共享上下文由纯函数 `src/client/panel/panelContext.ts` 推导；所有测试锚点使用 `data-dsh-jira-panel-*`。
 - 品牌与入口图标统一复用 `src/client/ui/panelIcon.tsx`（`IssueBoardIcon`）的原创看板 SVG，使用 `currentColor` 适配浅/深色主题；插件管理页图标使用随包发布的 `assets/icon.png`（透明底），不得使用或仿绘 Atlassian / Jira 官方商标图形。
 
 ## 2. 颜色与主题令牌
@@ -26,6 +27,9 @@
 | 修复版本与版本状态徽标色板 | `--jira-b-fix-*`、`--jira-b-ver-unreleased-*`、`--jira-b-ver-released-*`、`--jira-b-ver-archived-*`、`--jira-b-ver-overdue-*` |
 | 圆角 | `--jira-radius-s`（6px）/ `--jira-radius-m`（8px）/ `--jira-radius-xl`（12px） |
 | 阴影 | `--jira-shadow-card` / `--jira-shadow-card-hover` / `--jira-shadow-float` |
+| 顶栏上下文 / 弱化占位 | `--jira-header-bg` / `--jira-header-border` / `--jira-context-name` / `--jira-context-muted` |
+| 上下文 KEY 胶囊 / JQL 胶囊 / 修改绑定按钮 | `--jira-context-badge-bg` / `--jira-context-badge-fg` / `--jira-context-badge-bd`；`--jira-context-jql-bg` / `--jira-context-jql-fg` / `--jira-context-jql-bd`；`--jira-edit-btn-bg` / `--jira-edit-btn-bd` |
+| 第二行标签栏与刷新按钮 | `--jira-tabbar-bg` / `--jira-tabbar-border` / `--jira-tabbar-active-bg` / `--jira-tabbar-active-fg` / `--jira-tabbar-active-bar`；`--jira-refresh-bg` / `--jira-refresh-bd` / `--jira-refresh-fg` |
 
 浮层（下拉菜单、说明气泡、设置覆盖层）必须使用不透明背景令牌（如 `--jira-bg-panel`、`--jira-bg-elev2`），不得直接透明穿透底层列表内容。
 
@@ -54,6 +58,14 @@
 - `.jira_settingsSheet` 使用 `position: absolute; inset: 0; z-index: 20` 覆盖面板内容区，头部保持可见可点；内部主体 `.jira_settingsSheetBody` 独立滚动（`flex: 1; min-height: 0; overflow: auto`）。
 - 与宿主设置页、插件管理页复用同一 `SettingsCard` 组件，确保三处入口读写同源、文案与交互一致。
 
+### 3.4 面板两行头部与标签栏
+
+- **第 1 行（共享上下文）**：左侧固定「Jira 面板」图标与标题，紧随其后展示跨标签共享的项目上下文；右侧集中「修改绑定」按钮、外部打开链接与设置齿轮，操作区 `flex: none` 不被挤压。
+- 上下文展示名称优先级为 **用户自定义备注名 > 解析项目名 > 默认占位**（`multiple` 为「多项目」、`none` 为「全部项目」，`none` 默认占位弱化展示）；名称容器 `.jira_contextName` 固定 `max-width: 10em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap`，悬停经 `JiraTooltip` 展示完整名称。
+- 项目 KEY 胶囊：单项目显示 `KEY`，多项目聚合显示 `[首项目KEY +N]`，`none` 态省略；悬停胶囊以 `JiraTooltip` 列出全部项目名与 KEY。仅当上下文来自 JQL 时展示 `[JQL]` 胶囊，悬停展示完整 JQL 原文。
+- **第 2 行（视图导航）**：`Issues / 发布版本 / 活动日志` 固定顺序独立成行，刷新按钮固定在最右侧，仅刷新当前激活标签并呈现加载态；非激活标签不产生刷新请求。
+- 窄容器下通过 `@container (max-width: 420px)` 收紧间距、将「修改绑定」收为纯图标按钮（保留 `aria-label` 与 Tooltip），上下文名称由 flex 收缩继续省略，不发生横向溢出。
+
 ## 4. 组件与排版
 
 ### 4.1 字号档位
@@ -75,20 +87,26 @@
 
 - 面板严格保持**只读**，不提供评论输入、状态流转或指派表单（C-14）；列表行展示状态点（按 `statusCategory` 着色）、Key、Summary、状态/类型/优先级徽标、系统字段 `fixVersions` 修复版本徽章（空值不占位，多值折叠为首个版本 + `+N` 并在 `JiraTooltip` 列出全部）、指派人与更新时间。
 - 三页签固定按 `Issues` → `发布版本` → `活动日志` 顺序排列，使用 `.jira_tabPane` 显隐保活；仅激活页签轮询，非激活页签暂停并在切回超时（`>= refreshIntervalMs`）后静默探测。
+- 各标签内容区 **不得** 重复渲染标签大标题、项目上下文条或内置刷新按钮：Issues 直接以筛选条起始，发布版本以筛选条/状态胶囊起始，活动日志以本地筛选胶囊起始；仅保留必要的钻取头（发布版本 L2/L3 返回图标 + 版本名、详情工具栏）。
+- 「发布版本」为强单项目视图：多项目上下文在筛选条左侧提供目标项目 `<select>`（默认首项，项目列表变化且旧值不存在时自动重置）；无项目态展示空态绑定引导并指向顶栏「修改绑定」，同时提供经 `bindings.update` 的直接绑定入口；未绑定与无项目态均不发起查询。
 - 「发布版本」页签使用 `.jira_releaseStatusPills` 状态筛选与 `.jira_versionCard` 版本卡片（进度条与已解决/未解决计数）；L2/L3 返回按钮一律为纯图标 `.jira_iconBtn` + `JiraTooltip`（不带文字），L2 筛选栏默认折叠、图标角标显示生效条件数。
 - 「活动日志」页签使用日期分组时间线（今天/昨天/具体日期）与本地筛选胶囊 `.jira_activityPill`，副标题右侧不展示探测间隔文案；新活动提示浮条 `.jira_newActivityBanner` 位于内容区顶部，不重置用户阅读位置。
 - 详情页的描述、评论及文本类扩展/自定义字段统一经白名单 wiki 渲染器输出，禁止 `<img>`、`script`、`iframe` 与危险协议；超长扩展/自定义字段默认折叠并提供「展开/收起」开关。
 - 列表可见时按 `panel.refreshIntervalMs` 轮询，但**不得重置或关闭未提交的内联绑定表单**；详情态不自动重绘打断阅读；活动日志不响应 AI 写工具触发的面板刷新信号。
+- 顶栏「修改绑定」复用 `InlineBindingForm` 与 `bindings.update`（C-10），保存后立即更新本地绑定状态并通过 `contextKey` 重置、`refreshSignal` 通知各视图；取消仅关闭弹窗、不写回。
 
 ## 5. 可访问性
 
 - 折叠头使用 `<button aria-expanded>`，图标按钮必须提供 `aria-label`，装饰性 SVG 标注 `aria-hidden="true"`。
+- 标签栏使用 `role="tablist"` / `role="tab"` / `aria-selected`，刷新按钮位于 `tablist` 之外的右侧操作区并提供 `aria-label="刷新"`；顶栏「修改绑定」窄屏隐藏文字时仍保留 `aria-label` 与 Tooltip。
 - 校验错误与请求失败提示使用 `role="alert"`；提示气泡经 `JiraTooltip`（portal 定位）实现，不使用浏览器原生 `title` 属性承载复杂说明。
 - 键盘可 Tab 遍历所有可交互控件，支持 `Esc` 关闭浮层与覆盖层。
 
 ## 6. 提交前检查清单
 
 - [ ] 新增类名与属性均使用 `jira_` / `data-dsh-jira-panel-*` 前缀，未写死浅/深色绝对色值？
+- [ ] 两行头部中上下文名称 `10em` 单行省略并悬停展示全称，KEY/JQL 胶囊与「修改绑定」在窄屏不被挤压？
+- [ ] 第二行刷新按钮仅刷新当前激活标签，非激活标签无额外请求？
 - [ ] 设置卡片居中且 `max-width: 760px`，窄容器通过 `@container` 降单列？
 - [ ] 设置页、插件管理页、面板覆盖层三处入口复用同一 `SettingsCard` 且行为一致？
 - [ ] 面板未引入写操作入口，wiki 渲染与附件链接遵守白名单约束？

@@ -47,6 +47,18 @@ export function resolveReleaseProjects(binding: WorkspaceBinding | null): Releas
   return { kind: 'degraded', projects: [] };
 }
 
+/**
+ * Resolves the target project for the strict single-project releases view.
+ * Defaults to the first parsed project and auto-resets when a previous key disappears.
+ */
+export function resolveSelectedReleaseProject(
+  selected: string | null | undefined,
+  projects: readonly string[],
+): string | undefined {
+  if (projects.length === 0) return undefined;
+  return selected && projects.includes(selected) ? selected : projects[0];
+}
+
 export function versionStatusLabel(version: ProjectVersion): string {
   if (version.archived) return '已归档';
   if (version.released) return '已发布';
@@ -79,8 +91,10 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
     isActive = visible,
     refreshIntervalMs,
     probeSignal = 0,
+    tabRefreshSignal = 0,
     onBindingChanged,
     onSubContextChange,
+    onLoadingChange,
   } = queryCtx;
 
   const resolution = useMemo(() => resolveReleaseProjects(binding), [binding]);
@@ -112,12 +126,12 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
   const l1ScrollRef = useRef<HTMLDivElement>(null);
   const l1ScrollTopRef = useRef(0);
   const lastProbeSignalRef = useRef(probeSignal);
+  const lastTabRefreshSignalRef = useRef(tabRefreshSignal);
 
-  const activeProjectKey = resolution.kind === 'multi-jql'
-    ? (selectedProject && resolution.projects.includes(selectedProject)
-        ? selectedProject
-        : resolution.projects[0])
-    : resolution.projects[0];
+  const activeProjectKey = resolveSelectedReleaseProject(
+    selectedProject,
+    resolution.projects,
+  );
 
   // Reset project selection & drill on binding/workspace change
   useEffect(() => {
@@ -133,6 +147,14 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
     countsChannelRef.current.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceId, sessionId, bindingKey, connectionName]);
+
+  // Auto-reset the target project when the parsed project list changes
+  useEffect(() => {
+    setSelectedProject((prev) => {
+      const next = resolveSelectedReleaseProject(prev, resolution.projects) ?? null;
+      return prev === next ? prev : next;
+    });
+  }, [resolution.projects]);
 
   // Report sub-context to panelHost for dynamic top-bar external link
   useEffect(() => {
@@ -239,6 +261,18 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
     }
   }, [probeSignal, drill, activeProjectKey, loadVersions]);
 
+  // Active-tab second-row refresh: only the active tab's token increments
+  useEffect(() => {
+    if (tabRefreshSignal === lastTabRefreshSignalRef.current) return;
+    lastTabRefreshSignalRef.current = tabRefreshSignal;
+    if (drill === null) void loadVersions();
+  }, [tabRefreshSignal, drill, loadVersions]);
+
+  // Report L1 loading state (L2 reports its own through IssueListView)
+  useEffect(() => {
+    onLoadingChange?.(drill === null ? loading : false);
+  }, [loading, drill, onLoadingChange]);
+
   // Load project catalog for degraded JQL guidance
   useEffect(() => {
     if (!workspaceId || !binding || resolution.kind !== 'degraded') return;
@@ -302,11 +336,17 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
   // Unbound / no workspace (C-05)
   if (!workspaceId || !binding) {
     return (
-      <div className="jira_emptyState" data-dsh-jira-panel-unbound="">
+      <div
+        className="jira_emptyState jira_releaseNoProject"
+        data-dsh-jira-panel-unbound=""
+        data-dsh-jira-panel-no-project=""
+      >
         <div className="jira_emptyTitle">
           {!workspaceId ? '当前会话未关联工作区' : `工作区「${workspaceName ?? workspaceId}」尚未绑定 Jira`}
         </div>
-        <div className="jira_muted">绑定项目 KEY 或自定义 JQL 后即可查看发布版本。</div>
+        <div className="jira_muted">
+          请通过顶栏「修改绑定」指定项目 KEY，或直接在下方完成绑定后查看发布版本。
+        </div>
         {workspaceId && (
           <InlineBindingForm
             workspaceId={workspaceId}
@@ -326,21 +366,17 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
       label: `${p.key} · ${p.name}`,
     }));
     return (
-      <div className="jira_releasesTab jira_releaseDegraded" data-dsh-jira-panel-degraded="">
-        <div className="jira_releaseHeader">
-          <div className="jira_bindingTitleRow">
-            <span className="jira_bindingTitle">发布版本</span>
-            <JiraTooltip content={binding.jql} side="bottom">
-              <span className="jira_badge jira_badgeJql">JQL</span>
-            </JiraTooltip>
-          </div>
-        </div>
+      <div
+        className="jira_releasesTab jira_releaseDegraded"
+        data-dsh-jira-panel-degraded=""
+        data-dsh-jira-panel-no-project=""
+      >
         <div className="jira_contentStage">
           <div className="jira_releaseScroll">
             <div className="jira_emptyState">
               <div className="jira_emptyTitle">无法从当前 JQL 确定项目</div>
               <div className="jira_muted">
-                版本列表需要明确的项目范围。请选择在 JQL 中补充项目条件，或改为项目绑定。
+                版本列表需要明确的项目范围，未指定项目时不发起查询。请通过顶栏「修改绑定」指定项目，或在下方直接补充项目条件。
               </div>
               <div className="jira_releaseDegradedActions">
                 <button
@@ -425,11 +461,6 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
     );
   }
 
-  const projectOptions: JiraSelectOption[] = resolution.projects.map((key) => ({
-    value: key,
-    label: key,
-  }));
-
   return (
     <div className="jira_releasesTab" data-dsh-jira-panel-releases="">
       {/* L1: version list */}
@@ -438,85 +469,44 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
         style={{ display: drill === null ? 'flex' : 'none' }}
         aria-hidden={drill !== null || undefined}
       >
-        <div className="jira_releaseHeader">
-          <div className="jira_bindingTitleRow">
-            <span className="jira_bindingTitle">发布版本</span>
-            {activeProjectKey && (
-              <span className="jira_projectKeyPill">{activeProjectKey}</span>
-            )}
-            {resolution.kind === 'single-jql' && (
-              <JiraTooltip content={binding.jql} side="bottom">
-                <span className="jira_badge jira_badgeJql">来自 JQL 项目：{activeProjectKey}</span>
-              </JiraTooltip>
-            )}
-          </div>
-          <div className="jira_bindingHeaderActions">
-            <JiraTooltip content={loading ? '正在刷新…' : '刷新版本'} side="bottom">
-              <button
-                type="button"
-                className={loading ? 'jira_iconBtn jira_iconBtnBusy' : 'jira_iconBtn'}
-                aria-label="刷新版本"
-                disabled={loading}
-                onClick={() => void loadVersions()}
+        <div className="jira_releaseFilterBar" data-dsh-jira-panel-release-filters="">
+          {resolution.kind === 'multi-jql' && (
+            <label className="jira_releaseProjectPicker">
+              <span className="jira_muted">目标项目</span>
+              <select
+                className="jira_releaseProjectSelect"
+                aria-label="切换发布版本项目"
+                value={activeProjectKey ?? ''}
+                data-dsh-jira-panel-release-project-select=""
+                onChange={(e) => setSelectedProject(e.target.value)}
               >
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  className={loading ? 'jira_spin' : undefined}
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M21 12a9 9 0 1 1-2.64-6.36L21 8"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                  <path
-                    d="M21 3v5h-5"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
+                {resolution.projects.map((key) => (
+                  <option key={key} value={key}>
+                    {key}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          <div className="jira_releaseStatusPills" role="tablist" aria-label="版本状态筛选">
+            {STATUS_FILTERS.map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                role="tab"
+                aria-selected={statusFilter === item.value}
+                className={
+                  statusFilter === item.value
+                    ? 'jira_pillBtn jira_pillBtnActive'
+                    : 'jira_pillBtn'
+                }
+                onClick={() => setStatusFilter(item.value)}
+              >
+                {item.label}
               </button>
-            </JiraTooltip>
+            ))}
           </div>
-        </div>
-
-        {resolution.kind === 'multi-jql' && (
-          <div className="jira_releaseProjectBar">
-            <span className="jira_muted">JQL 项目</span>
-            <JiraSelect
-              ariaLabel="切换发布版本项目"
-              value={activeProjectKey ?? ''}
-              options={projectOptions}
-              compact
-              onChange={(val) => setSelectedProject(val)}
-            />
-          </div>
-        )}
-
-        <div className="jira_releaseStatusPills" role="tablist" aria-label="版本状态筛选">
-          {STATUS_FILTERS.map((item) => (
-            <button
-              key={item.value}
-              type="button"
-              role="tab"
-              aria-selected={statusFilter === item.value}
-              className={
-                statusFilter === item.value
-                  ? 'jira_pillBtn jira_pillBtnActive'
-                  : 'jira_pillBtn'
-              }
-              onClick={() => setStatusFilter(item.value)}
-            >
-              {item.label}
-            </button>
-          ))}
         </div>
 
         {loading && countsDone < versions.length && versions.length > 0 && (
@@ -624,14 +614,13 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
             scope={{ jql: buildVersionIssueJql(drill.projectKey, drill.version.id) }}
             initialFilterCollapsed
             statusesProjectKey={drill.projectKey}
-            showBindingEdit={false}
             emptyText="该版本下暂无符合筛选条件的 Issue。"
             onDetailKeyChange={(issueKey) => {
               setDrill((prev) =>
                 prev ? { ...prev, detailKey: issueKey } : prev,
               );
             }}
-            renderHeader={({ filterToggle, refreshButton }) => (
+            renderHeader={({ filterToggle }) => (
               <div className="jira_releaseSubHeader">
                 <div className="jira_releaseSubTitleRow">
                   <JiraTooltip content="返回版本列表" side="bottom">
@@ -660,7 +649,6 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
                   </div>
                   <div className="jira_bindingHeaderActions">
                     {filterToggle}
-                    {refreshButton}
                   </div>
                 </div>
               </div>

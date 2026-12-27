@@ -1,16 +1,20 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Context as ClientContext } from '@deepseek-ai/cordis';
 import {
   fetchCurrentWorkspace,
   fetchRefreshStatus,
   fetchSettings,
+  listProjects,
   type JiraSettingsPayload,
+  type ProjectDto,
   type RemoteFace,
   type WorkspaceBinding,
 } from '../api.js';
 import { SettingsCard } from '../settingsCard.js';
-import { IssueBoardIcon } from '../ui/panelIcon.js';
-import { JiraTooltip } from '../ui/primitives.js';
+import { JiraModalDialog, JiraTooltip } from '../ui/primitives.js';
+import { InlineBindingForm } from './inlineBindingForm.js';
+import { resolvePanelContext } from './panelContext.js';
+import { PanelHeader, PanelTabBar } from './panelHeader.js';
 import { createRequestChannel } from './requestGuard.js';
 import { useSessionId } from './session.js';
 import {
@@ -25,6 +29,12 @@ import {
   type PanelTabId,
   type TabSubContext,
 } from './tabKeepAlive.js';
+import {
+  bumpActiveTabRefresh,
+  createLoadingByTab,
+  createRefreshVersions,
+  setTabLoading,
+} from './refreshTokens.js';
 import { registerWriteListener } from './writeListener.js';
 
 export interface PanelBodyProps {
@@ -52,8 +62,12 @@ export function PanelBody(props: PanelBodyProps) {
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   const [workspaceName, setWorkspaceName] = useState<string | null>(null);
   const [binding, setBinding] = useState<WorkspaceBinding | null>(null);
+  const [projectCatalog, setProjectCatalog] = useState<ProjectDto[]>([]);
   const [refreshSignal, setRefreshSignal] = useState(0);
+  const [refreshVersionByTab, setRefreshVersionByTab] = useState(createRefreshVersions);
+  const [loadingByTab, setLoadingByTab] = useState(createLoadingByTab);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [bindingEditOpen, setBindingEditOpen] = useState(false);
 
   const wsChannelRef = useRef(createRequestChannel());
   const wsRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -222,6 +236,30 @@ export function PanelBody(props: PanelBodyProps) {
       c.name.toLowerCase() === settings.defaultConnection.toLowerCase(),
   );
 
+  // Project catalog supplies full project names for top-bar shared context badges
+  useEffect(() => {
+    if (!workspaceId || !binding) {
+      setProjectCatalog([]);
+      return;
+    }
+    let active = true;
+    const ctrl = new AbortController();
+    listProjects(activeConn?.name, ctrl.signal)
+      .then((list) => {
+        if (active) setProjectCatalog(list);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      ctrl.abort();
+    };
+  }, [workspaceId, Boolean(binding), activeConn?.name]);
+
+  const headerContext = useMemo(
+    () => resolvePanelContext(binding, projectCatalog),
+    [binding, projectCatalog],
+  );
+
   const bindingKey = binding ? JSON.stringify(binding) : '';
   const connKey = activeConn?.name ?? '';
   const contextKey = `${workspaceId ?? ''}|${sessionId ?? ''}|${bindingKey}|${connKey}`;
@@ -278,6 +316,22 @@ export function PanelBody(props: PanelBodyProps) {
     setActiveTabId(tabId);
   };
 
+  const refreshActiveTab = () => {
+    setRefreshVersionByTab((prev) => bumpActiveTabRefresh(prev, activeTabId));
+  };
+
+  const handleLoadingChange = useCallback((tabId: PanelTabId, loading: boolean) => {
+    setLoadingByTab((prev) => setTabLoading(prev, tabId, loading));
+  }, []);
+
+  const loadingCallbacks = useMemo(() => {
+    const out = {} as Record<PanelTabId, (loading: boolean) => void>;
+    for (const tab of PANEL_TABS) {
+      out[tab.id] = (loading: boolean) => handleLoadingChange(tab.id, loading);
+    }
+    return out;
+  }, [handleLoadingChange]);
+
   const queryCtxFor = (tabId: PanelTabId): PanelQueryContext => ({
     workspaceId,
     workspaceName,
@@ -289,6 +343,7 @@ export function PanelBody(props: PanelBodyProps) {
     isActive: visible && !settingsOpen && activeTabId === tabId,
     refreshIntervalMs,
     refreshSignal,
+    tabRefreshSignal: refreshVersionByTab[tabId],
     probeSignal: probeSignals[tabId],
     tabSubContext: tabSubContexts[tabId],
     onBindingChanged: (nextBinding) => {
@@ -300,6 +355,7 @@ export function PanelBody(props: PanelBodyProps) {
         return { ...prev, [tabId]: subContext };
       });
     },
+    onLoadingChange: loadingCallbacks[tabId],
   });
 
   const activeTab = PANEL_TABS.find((t) => t.id === activeTabId) ?? PANEL_TABS[0];
@@ -311,84 +367,21 @@ export function PanelBody(props: PanelBodyProps) {
 
   return (
     <div className="jira_panelRoot" data-dsh-jira-panel-root="">
-      {/* Item 8: Single-row top bar combining title + connected folder tabs + unified refresh/settings icons */}
-      <header className="jira_topBar">
-        <div className="jira_brandGroup">
-          <IssueBoardIcon size={16} className="jira_brandIcon" />
-          <span className="jira_headerTitle">Jira 面板</span>
-        </div>
+      <PanelHeader
+        context={headerContext}
+        externalLink={externalLink}
+        sheetId={sheetId}
+        settingsOpen={settingsOpen}
+        onEditBinding={() => setBindingEditOpen(true)}
+        onToggleSettings={toggleSettings}
+      />
 
-        <div className="jira_tabStrip" role="tablist" data-dsh-jira-panel-tabs="">
-          {PANEL_TABS.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={tab.id === activeTab.id}
-              className={
-                tab.id === activeTab.id ? 'jira_tabBtn jira_tabBtnActive' : 'jira_tabBtn'
-              }
-              onClick={() => activateTab(tab.id)}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="jira_headerActions">
-          {externalLink && (
-            <JiraTooltip content={externalLink.label} side="bottom">
-              <a
-                className="jira_iconBtn"
-                href={externalLink.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={externalLink.label}
-                data-dsh-jira-panel-open-jira=""
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <path
-                    d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                  <path
-                    d="M15 3h6v6M10 14L21 3"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </a>
-            </JiraTooltip>
-          )}
-          <JiraTooltip content="设置" side="bottom">
-            <button
-              type="button"
-              className="jira_iconBtn jira_settingsBtn"
-              aria-label="设置"
-              aria-expanded={settingsOpen}
-              aria-controls={sheetId}
-              data-dsh-jira-panel-gear=""
-              onClick={toggleSettings}
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="1.7" />
-              </svg>
-            </button>
-          </JiraTooltip>
-        </div>
-      </header>
+      <PanelTabBar
+        activeTabId={activeTabId}
+        loading={loadingByTab[activeTabId]}
+        onActivateTab={activateTab}
+        onRefresh={refreshActiveTab}
+      />
 
       <div className="jira_main">
         <main className="jira_panelContent">
@@ -432,6 +425,29 @@ export function PanelBody(props: PanelBodyProps) {
           </div>
         )}
       </div>
+
+      <JiraModalDialog
+        open={bindingEditOpen}
+        title="修改绑定"
+        onClose={() => setBindingEditOpen(false)}
+        dataAttr="data-dsh-jira-panel-binding-dialog"
+      >
+        <InlineBindingForm
+          workspaceId={workspaceId ?? ''}
+          sessionId={sessionId}
+          initialBinding={binding}
+          embeddedInModal
+          onSaved={(next) => {
+            // C-10: InlineBindingForm already wrote via bindings.update; update local
+            // binding immediately so contextKey resets all views and refreshSignal notifies them.
+            setBindingEditOpen(false);
+            setBinding(next);
+            setRefreshSignal((s) => s + 1);
+            void loadCurrentWorkspace(sessionId);
+          }}
+          onCancel={() => setBindingEditOpen(false)}
+        />
+      </JiraModalDialog>
     </div>
   );
 }
