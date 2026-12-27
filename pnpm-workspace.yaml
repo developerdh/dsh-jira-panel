@@ -8,7 +8,7 @@ onlyBuiltDependencies:
 allowBuilds:
   esbuild: true
 
-# pnpm 12 默认 minimumReleaseAge=1440 分钟；仅对刚发布的 0.1.0 豁免，
+# pnpm 12 默认 minimumReleaseAge=1440 分钟；仅对刚发布的 0.1.1 豁免，
 # 待发布满 24 小时后可移除本项。
 minimumReleaseAgeExclude:
-  - "@jira-bridge/core@0.1.0"
+  - "@jira-bridge/core@0.1.1"

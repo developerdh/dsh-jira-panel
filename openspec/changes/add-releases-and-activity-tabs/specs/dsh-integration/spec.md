@@ -3,7 +3,7 @@
 ## REMOVED Requirements
 
 ### Requirement: host 注册 core 工具
-**Reason**: 核心工具全集随 `@jira-bridge/core@0.2.0` 由 14 个扩展为 17 个，原需求与场景标题固定为 14 个工具。
+**Reason**: 核心工具全集随 `@jira-bridge/core@0.1.1` 由 14 个扩展为 17 个，原需求与场景标题固定为 14 个工具。
 **Migration**: 由下方新增的 `host 全量注册核心工具` 替代，覆盖 17 个核心工具与 3 个绑定工具的注册与注销。
 
 ## ADDED Requirements

@@ -10,6 +10,7 @@ export interface InlineBindingFormProps {
   workspaceId: string;
   sessionId?: string;
   initialBinding: WorkspaceBinding | null;
+  initialMode?: 'projectKey' | 'jql';
   embeddedInModal?: boolean;
   onSaved: (nextBinding: WorkspaceBinding | null) => void;
   onCancel?: () => void;
@@ -25,13 +26,14 @@ export function InlineBindingForm(props: InlineBindingFormProps) {
     workspaceId,
     sessionId,
     initialBinding,
+    initialMode,
     embeddedInModal = false,
     onSaved,
     onCancel,
   } = props;
 
   const [mode, setMode] = useState<'projectKey' | 'jql'>(() =>
-    initialBinding?.jql ? 'jql' : 'projectKey',
+    initialMode ?? (initialBinding?.jql ? 'jql' : 'projectKey'),
   );
   const [projectKey, setProjectKey] = useState(() => initialBinding?.projectKey ?? '');
   const [jql, setJql] = useState(() => initialBinding?.jql ?? '');
@@ -44,7 +46,7 @@ export function InlineBindingForm(props: InlineBindingFormProps) {
   const comboRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setMode(initialBinding?.jql ? 'jql' : 'projectKey');
+    setMode(initialMode ?? (initialBinding?.jql ? 'jql' : 'projectKey'));
     setProjectKey(initialBinding?.projectKey ?? '');
     setJql(initialBinding?.jql ?? '');
     setLabel(initialBinding?.label ?? '');

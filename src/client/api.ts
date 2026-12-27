@@ -166,6 +166,47 @@ export interface PageDto<T> {
   hasMore: boolean;
 }
 
+export type VersionStatusFilter = 'unreleased' | 'released' | 'archived' | 'all';
+
+export interface ProjectVersion {
+  id: string;
+  name: string;
+  released: boolean;
+  archived: boolean;
+  overdue: boolean;
+  description?: string;
+  startDate?: string;
+  releaseDate?: string;
+}
+
+export interface VersionIssueCounts {
+  issuesFixedCount: number;
+  issuesUnresolvedCount: number;
+  issuesResolvedCount: number;
+  issuesAffectedCount: number;
+}
+
+export type ActivityEventType = 'created' | 'change' | 'comment';
+
+export interface ActivityEvent {
+  id: string;
+  type: ActivityEventType;
+  issueKey: string;
+  issueSummary: string;
+  timestamp: string;
+  author?: UserDto;
+  fields?: string[];
+  changes?: Array<{ field: string; from?: string; to?: string }>;
+  body?: string;
+}
+
+export interface ActivityPage {
+  items: ActivityEvent[];
+  nextStartAt: number;
+  watermark?: string;
+  hasMore: boolean;
+}
+
 export interface CurrentWorkspaceResult {
   workspaceId: string | null;
   workspaceName: string | null;
@@ -283,6 +324,58 @@ export const listStatuses = (
   );
 export const listIssueTypes = (connection?: string, signal?: AbortSignal) =>
   callApi<IssueTypeDto[]>('issuetype.list', connection ? { connection } : {}, { signal });
+export const listVersions = (
+  params: {
+    projectKey: string;
+    status?: VersionStatusFilter;
+    startAt?: number;
+    maxResults?: number;
+    connection?: string;
+  },
+  signal?: AbortSignal,
+) =>
+  callApi<PageDto<ProjectVersion>>(
+    'version.list',
+    {
+      projectKey: params.projectKey,
+      ...(params.status !== undefined ? { status: params.status } : {}),
+      ...(params.startAt !== undefined ? { startAt: params.startAt } : {}),
+      ...(params.maxResults !== undefined ? { maxResults: params.maxResults } : {}),
+      ...(params.connection ? { connection: params.connection } : {}),
+    },
+    { signal },
+  );
+export const fetchVersionCounts = (
+  versionId: string,
+  connection?: string,
+  signal?: AbortSignal,
+) =>
+  callApi<VersionIssueCounts>(
+    'version.counts',
+    { versionId, ...(connection ? { connection } : {}) },
+    { signal },
+  );
+export const fetchActivity = (
+  params: {
+    scope: WorkspaceBinding;
+    startAt?: number;
+    maxIssues?: number;
+    maxEvents?: number;
+    types?: ActivityEventType[];
+    connection?: string;
+  },
+  signal?: AbortSignal,
+) => {
+  const { label: _ignoredLabel, ...cleanScope } = params.scope;
+  return callApi<ActivityPage>(
+    'activity.list',
+    {
+      ...params,
+      scope: cleanScope,
+    } as Record<string, unknown>,
+    { signal },
+  );
+};
 export interface InlineConnectionTestParams {
   name?: string;
   url: string;

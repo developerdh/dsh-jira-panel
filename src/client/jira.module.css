@@ -74,10 +74,53 @@
   --jira-b-prio-med-fg: #b45309;
   --jira-b-prio-med-bd: rgba(234, 152, 34, 0.3);
 
+  --jira-b-fix-bg: rgba(147, 51, 234, 0.1);
+  --jira-b-fix-fg: #7e22ce;
+  --jira-b-fix-bd: rgba(147, 51, 234, 0.3);
+
+  --jira-b-ver-unreleased-bg: rgba(59, 130, 246, 0.12);
+  --jira-b-ver-unreleased-fg: #2563eb;
+  --jira-b-ver-unreleased-bd: rgba(59, 130, 246, 0.3);
+  --jira-b-ver-released-bg: rgba(34, 160, 107, 0.12);
+  --jira-b-ver-released-fg: #1f7a4c;
+  --jira-b-ver-released-bd: rgba(34, 160, 107, 0.3);
+  --jira-b-ver-archived-bg: rgba(100, 116, 139, 0.12);
+  --jira-b-ver-archived-fg: #64748b;
+  --jira-b-ver-archived-bd: rgba(100, 116, 139, 0.28);
+  --jira-b-ver-overdue-bg: rgba(239, 68, 68, 0.1);
+  --jira-b-ver-overdue-fg: #dc2626;
+  --jira-b-ver-overdue-bd: rgba(239, 68, 68, 0.28);
+
   --jira-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.06);
   --jira-shadow-card-hover: 0 2px 8px rgba(15, 23, 42, 0.1);
   --jira-shadow-float: 0 6px 20px rgba(15, 23, 42, 0.14);
   --jira-overlay-bg: rgba(248, 250, 252, 0.58);
+
+  /* 两行头部：共享上下文、胶囊、标签栏与刷新按钮（浅色） */
+  --jira-header-bg: #f8fafc;
+  --jira-header-border: rgba(15, 23, 42, 0.12);
+  --jira-header-divider: rgba(15, 23, 42, 0.28);
+  --jira-context-name: #1b2437;
+  --jira-context-muted: #8b95a7;
+  --jira-context-badge-bg: rgba(65, 118, 230, 0.1);
+  --jira-context-badge-fg: #4176e6;
+  --jira-context-badge-bd: rgba(65, 118, 230, 0.45);
+  --jira-context-jql-bg: #edf0f5;
+  --jira-context-jql-fg: #5d6b80;
+  --jira-context-jql-bd: rgba(15, 23, 42, 0.14);
+  --jira-tabbar-bg: #f2f4f8;
+  --jira-tabbar-border: rgba(15, 23, 42, 0.12);
+  --jira-tabbar-active-bg: #ffffff;
+  --jira-tabbar-active-fg: #1b2437;
+  --jira-tabbar-active-bar: #4176e6;
+  --jira-refresh-bg: transparent;
+  --jira-refresh-bd: transparent;
+  --jira-refresh-fg: #5d6b80;
+
+  /* 活动日志分层基底（浅色） */
+  --jira-act-stage-bg: #f8fafc;
+  --jira-act-card-bg: #ffffff;
+  --jira-act-inner-bg: #f6f8fb;
 
   --jira-radius-s: 6px;
   --jira-radius-m: 8px;
@@ -157,10 +200,53 @@ body[data-ds-dark-theme] {
   --jira-b-prio-med-fg: #fcd34d;
   --jira-b-prio-med-bd: rgba(251, 191, 36, 0.32);
 
+  --jira-b-fix-bg: rgba(192, 132, 252, 0.16);
+  --jira-b-fix-fg: #d8b4fe;
+  --jira-b-fix-bd: rgba(192, 132, 252, 0.34);
+
+  --jira-b-ver-unreleased-bg: rgba(103, 158, 254, 0.16);
+  --jira-b-ver-unreleased-fg: #8ab4ff;
+  --jira-b-ver-unreleased-bd: rgba(103, 158, 254, 0.36);
+  --jira-b-ver-released-bg: rgba(63, 185, 107, 0.16);
+  --jira-b-ver-released-fg: #6ee7a0;
+  --jira-b-ver-released-bd: rgba(63, 185, 107, 0.34);
+  --jira-b-ver-archived-bg: rgba(148, 163, 184, 0.14);
+  --jira-b-ver-archived-fg: #cbd5e1;
+  --jira-b-ver-archived-bd: rgba(148, 163, 184, 0.28);
+  --jira-b-ver-overdue-bg: rgba(251, 113, 133, 0.16);
+  --jira-b-ver-overdue-fg: #fda4af;
+  --jira-b-ver-overdue-bd: rgba(251, 113, 133, 0.34);
+
   --jira-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3);
   --jira-shadow-card-hover: 0 2px 8px rgba(0, 0, 0, 0.35);
   --jira-shadow-float: 0 8px 24px rgba(0, 0, 0, 0.45);
   --jira-overlay-bg: rgba(21, 21, 23, 0.5);
+
+  /* 两行头部：共享上下文、胶囊、标签栏与刷新按钮（深色） */
+  --jira-header-bg: #1b1b1c;
+  --jira-header-border: rgba(255, 255, 255, 0.12);
+  --jira-header-divider: rgba(255, 255, 255, 0.3);
+  --jira-context-name: #e8ebef;
+  --jira-context-muted: #707a8a;
+  --jira-context-badge-bg: rgba(103, 158, 254, 0.13);
+  --jira-context-badge-fg: #679efe;
+  --jira-context-badge-bd: rgba(103, 158, 254, 0.45);
+  --jira-context-jql-bg: #2c2c2e;
+  --jira-context-jql-fg: #a9b1bf;
+  --jira-context-jql-bd: rgba(255, 255, 255, 0.14);
+  --jira-tabbar-bg: #1e1e21;
+  --jira-tabbar-border: rgba(255, 255, 255, 0.12);
+  --jira-tabbar-active-bg: #151517;
+  --jira-tabbar-active-fg: #e8ebef;
+  --jira-tabbar-active-bar: #679efe;
+  --jira-refresh-bg: transparent;
+  --jira-refresh-bd: transparent;
+  --jira-refresh-fg: #a9b1bf;
+
+  /* 活动日志分层基底（深色） */
+  --jira-act-stage-bg: #151517;
+  --jira-act-card-bg: #232324;
+  --jira-act-inner-bg: #1b1b1c;
 }
 
 @keyframes jiraSpin {
@@ -186,7 +272,7 @@ body[data-ds-dark-theme] {
   word-break: break-word;
 }
 
-/* ===== 面板本体与单行顶栏（Item 8：标题 + 连接式页签 + 图标操作同行） ===== */
+/* ===== 面板本体与两行头部（第 1 行共享上下文 + 第 2 行标签栏与刷新） ===== */
 .jira_panelRoot {
   position: relative;
   display: flex;
@@ -206,21 +292,24 @@ body[data-ds-dark-theme] {
 
 .jira_topBar {
   display: flex;
-  align-items: flex-end;
-  gap: 14px;
-  padding: 6px 12px 0;
-  background: var(--jira-bg-base);
-  border-bottom: 1px solid var(--jira-border-strong);
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  min-height: 36px;
+  box-sizing: border-box;
+  background: var(--jira-header-bg);
+  border-bottom: 1px solid var(--jira-header-border);
   flex: 0 0 auto;
-  min-height: 38px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .jira_brandGroup {
   display: flex;
   align-items: center;
   gap: 7px;
-  padding-bottom: 8px;
   flex: none;
+  min-width: 0;
 }
 
 .jira_brandIcon {
@@ -235,11 +324,102 @@ body[data-ds-dark-theme] {
   white-space: nowrap;
 }
 
+.jira_headerDivider {
+  flex: none;
+  width: 1.5px;
+  height: 14px;
+  margin: 0 1px;
+  background: var(--jira-header-divider);
+  border-radius: 999px;
+  user-select: none;
+}
+
+.jira_contextGroup {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.jira_contextNameAnchor {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.jira_contextGroup > .jira_tooltipAnchor:not(.jira_contextNameAnchor) {
+  flex: none;
+}
+
+.jira_contextName {
+  display: block;
+  max-width: 10em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--jira-context-name);
+}
+
+.jira_contextNameMuted {
+  color: var(--jira-context-muted);
+  font-weight: 500;
+}
+
+.jira_contextKeyBadge {
+  flex: none;
+  font-family: var(--jira-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--jira-context-badge-bg);
+  color: var(--jira-context-badge-fg);
+  border: 1px solid var(--jira-context-badge-bd);
+  white-space: nowrap;
+}
+
+.jira_contextJqlBadge {
+  flex: none;
+  background: var(--jira-context-jql-bg);
+  color: var(--jira-context-jql-fg);
+  border-color: var(--jira-context-jql-bd);
+  font-family: var(--jira-font-mono);
+}
+
+.jira_headerActions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+/* 第 2 行：独立标签栏 + 选中标签与内容区无缝衔接 + 最右侧操作图标（筛选在左、刷新在右） */
+.jira_tabBar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 12px 0;
+  min-height: 34px;
+  box-sizing: border-box;
+  background: var(--jira-tabbar-bg);
+  border-bottom: 1px solid var(--jira-tabbar-border);
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
 .jira_tabStrip {
   display: flex;
   align-items: flex-end;
-  gap: 4px;
+  gap: 2px;
   min-width: 0;
+  margin-bottom: -1px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -250,43 +430,68 @@ body[data-ds-dark-theme] {
 
 .jira_tabBtn {
   position: relative;
-  padding: 6px 14px 7px;
-  margin-bottom: -1px;
+  padding: 5px 12px 6px;
   border: 1px solid transparent;
-  border-bottom: none;
-  border-radius: var(--jira-radius-m) var(--jira-radius-m) 0 0;
+  border-bottom-color: transparent;
+  border-radius: 7px 7px 0 0;
   background: transparent;
   color: var(--jira-text-2);
   font-family: inherit;
   font-size: 12.5px;
+  font-weight: 500;
   line-height: 1.35;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease;
+  flex: none;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
 
-.jira_tabBtn:hover:not(.jira_tabBtnActive) {
+.jira_tabBtn:hover:not(.jira_tabBtnActive):not([aria-selected='true']) {
   background: var(--jira-hover);
   color: var(--jira-text);
 }
 
-.jira_tabBtnActive {
-  z-index: 2;
-  background: var(--jira-bg-panel);
-  color: var(--jira-text);
+.jira_tabBtnActive,
+.jira_tabBtn[aria-selected='true'] {
+  z-index: 1;
+  background: var(--jira-tabbar-active-bg);
+  color: var(--jira-tabbar-active-fg);
   font-weight: 600;
-  border-color: var(--jira-border-strong);
-  border-bottom: 1px solid var(--jira-bg-panel);
-  box-shadow: inset 0 2px 0 var(--jira-accent);
+  border-color: var(--jira-tabbar-border) var(--jira-tabbar-border) var(--jira-tabbar-active-bg);
 }
 
-.jira_headerActions {
-  margin-left: auto;
+.jira_tabBtnActive::before,
+.jira_tabBtn[aria-selected='true']::before {
+  content: '';
+  position: absolute;
+  inset: -1px 4px auto 4px;
+  border-top: 2px solid var(--jira-tabbar-active-bar);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.jira_tabBarActions {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding-bottom: 6px;
+  gap: 2px;
   flex: none;
+  padding-bottom: 4px;
+}
+
+.jira_tabRefreshBtn {
+  color: var(--jira-refresh-fg);
+}
+
+@container (max-width: 420px) {
+  .jira_topBar,
+  .jira_tabBar {
+    padding-left: 8px;
+    padding-right: 8px;
+    gap: 6px;
+  }
+  .jira_tabBtn {
+    padding: 5px 9px 6px;
+  }
 }
 
 .jira_iconBtn {
@@ -393,7 +598,7 @@ body[data-ds-dark-theme] {
   background: var(--jira-bg-panel);
 }
 
-/* ===== Issues 列表页：固定简洁头 + 独立滚动列表 + 底部悬浮分页 ===== */
+/* ===== Issues 列表页：筛选条 + 独立滚动列表 + 底部悬浮分页 ===== */
 .jira_issuesTab {
   position: relative;
   display: flex;
@@ -401,17 +606,6 @@ body[data-ds-dark-theme] {
   flex: 1;
   min-height: 0;
   overflow: hidden;
-}
-
-.jira_bindingHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--jira-border);
-  background: var(--jira-bg-panel);
-  flex: 0 0 auto;
 }
 
 .jira_bindingTitleRow {
@@ -474,7 +668,7 @@ body[data-ds-dark-theme] {
   gap: 6px;
   padding: 8px 14px;
   border-bottom: 1px solid var(--jira-border);
-  background: var(--jira-bg-base);
+  background: var(--jira-bg-panel);
 }
 
 .jira_searchBox {
@@ -2244,4 +2438,662 @@ body[data-ds-dark-theme] {
 .jira_loadingSpinner {
   color: var(--jira-accent);
   flex: none;
+}
+
+/* ===== 三页签保活容器与修复版本徽章 ===== */
+.jira_tabPane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.jira_filterCountBadge {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--jira-accent);
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 13px;
+  text-align: center;
+}
+
+.jira_badgeFixVersion {
+  background: var(--jira-b-fix-bg);
+  color: var(--jira-b-fix-fg);
+  border-color: var(--jira-b-fix-bd);
+}
+
+/* ===== 发布版本页签（L1 / L2 / L3 三级钻取） ===== */
+.jira_releasesTab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.jira_releaseL1,
+.jira_releaseL2 {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.jira_releaseSubHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--jira-border);
+  background: var(--jira-bg-panel);
+  flex: 0 0 auto;
+}
+
+.jira_releaseSubTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.jira_releaseSubMeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.jira_releaseFilterBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--jira-border);
+  background: var(--jira-bg-panel);
+  font-size: 11.5px;
+  flex: 0 0 auto;
+}
+
+.jira_releaseProjectPicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.jira_selectTrigger.jira_releaseProjectSelect {
+  font-family: var(--jira-font-mono);
+  color: var(--jira-text);
+  border-color: var(--jira-border-strong);
+}
+
+.jira_releaseStatusPills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.jira_releaseScroll {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 10px 14px 20px;
+}
+
+.jira_releaseL1 .jira_releaseScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  box-sizing: border-box;
+  padding-bottom: 68px;
+}
+
+.jira_versionList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.jira_versionCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--jira-border);
+  border-radius: var(--jira-radius-m);
+  background: var(--jira-bg-elev);
+  color: var(--jira-text);
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
+}
+
+.jira_versionCard:hover {
+  border-color: var(--jira-border-strong);
+  background: var(--jira-hover);
+  box-shadow: var(--jira-shadow-card);
+}
+
+.jira_versionCardTop,
+.jira_versionCountRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.jira_versionName {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--jira-text);
+  overflow-wrap: anywhere;
+}
+
+.jira_versionDate {
+  font-size: 11px;
+  color: var(--jira-text-3);
+}
+
+.jira_versionDesc {
+  font-size: 11.5px;
+  color: var(--jira-text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.jira_versionCounts {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.5px;
+}
+
+.jira_versionProgress {
+  height: 5px;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--jira-bg-elev2);
+  overflow: hidden;
+}
+
+.jira_versionProgressFill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--jira-st-done);
+  transition: width 0.18s ease;
+}
+
+.jira_badgeVersionUnreleased {
+  background: var(--jira-b-ver-unreleased-bg);
+  color: var(--jira-b-ver-unreleased-fg);
+  border-color: var(--jira-b-ver-unreleased-bd);
+}
+.jira_badgeVersionReleased {
+  background: var(--jira-b-ver-released-bg);
+  color: var(--jira-b-ver-released-fg);
+  border-color: var(--jira-b-ver-released-bd);
+}
+.jira_badgeVersionArchived {
+  background: var(--jira-b-ver-archived-bg);
+  color: var(--jira-b-ver-archived-fg);
+  border-color: var(--jira-b-ver-archived-bd);
+}
+.jira_badgeVersionOverdue {
+  background: var(--jira-b-ver-overdue-bg);
+  color: var(--jira-b-ver-overdue-fg);
+  border-color: var(--jira-b-ver-overdue-bd);
+}
+
+.jira_releaseDegraded .jira_releaseScroll,
+.jira_releaseDegraded .jira_contentStage {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.jira_releaseDegradedActions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.jira_releaseSupplement,
+.jira_releaseSwitchForm {
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--jira-border);
+  border-radius: var(--jira-radius-m);
+  background: var(--jira-bg-elev);
+  text-align: left;
+}
+
+.jira_releaseSupplementLabel {
+  font-size: 11.5px;
+  color: var(--jira-text-2);
+  margin-bottom: 6px;
+}
+
+.jira_releaseSupplementActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.jira_releasePreview {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+}
+
+/* ===== 活动日志页签（原型视觉 + 窄屏无左侧冗余缩进） ===== */
+.jira_activityTab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.jira_activitySubtitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--jira-border);
+  background: var(--jira-bg-panel);
+  flex: 0 0 auto;
+}
+
+.jira_activityPills {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.jira_activityPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--jira-border);
+  background: var(--jira-bg-elev);
+  color: var(--jira-text-2);
+  font-family: inherit;
+  font-size: 11.5px;
+  line-height: 1.45;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.jira_activityPill:hover {
+  background: var(--jira-hover-strong);
+  color: var(--jira-text);
+}
+
+.jira_activityPillActive {
+  background: var(--jira-accent-soft);
+  border-color: var(--jira-accent-border);
+  color: var(--jira-accent);
+  font-weight: 600;
+}
+
+.jira_pillCount {
+  font-size: 10.5px;
+  opacity: 0.78;
+  font-variant-numeric: tabular-nums;
+}
+
+.jira_activityScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 10px 12px 20px;
+  background: var(--jira-act-stage-bg);
+}
+
+.jira_newActivityBanner {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+}
+
+.jira_newActivityBtn {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--jira-accent-border);
+  background: var(--jira-bg-elev2);
+  color: var(--jira-accent);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--jira-shadow-float);
+}
+
+.jira_newActivityBtn:hover {
+  background: var(--jira-accent-soft);
+}
+
+.jira_activityTimeline {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.jira_activityGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.jira_activityDateHeader {
+  position: sticky;
+  top: -10px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 5px;
+  background: var(--jira-act-stage-bg);
+  color: var(--jira-text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.jira_activityDateHeader::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--jira-border);
+}
+
+.jira_activityGroupItems {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-left: 14px;
+}
+
+.jira_activityGroupItems::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 14px;
+  bottom: 14px;
+  width: 1px;
+  background: var(--jira-border-strong);
+  border-radius: 1px;
+}
+
+.jira_actCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border: 1px solid var(--jira-border);
+  border-radius: var(--jira-radius-m);
+  background: var(--jira-act-card-bg);
+  color: var(--jira-text);
+  box-shadow: var(--jira-shadow-card);
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.jira_actCard:hover {
+  border-color: var(--jira-border-strong);
+  box-shadow: var(--jira-shadow-card-hover);
+}
+
+.jira_actNodeDot {
+  position: absolute;
+  left: -15px;
+  top: 14px;
+  width: 9px;
+  height: 9px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--jira-act-stage-bg);
+  border: 2px solid var(--jira-accent);
+}
+
+.jira_actNodeDot_comment { border-color: var(--jira-st-progress); }
+.jira_actNodeDot_status { border-color: var(--jira-st-done); }
+.jira_actNodeDot_create { border-color: var(--jira-b-task-fg); }
+.jira_actNodeDot_edit { border-color: var(--jira-b-prio-med-fg); }
+
+.jira_actTop {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.jira_actAvatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.jira_actSummaryLine {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--jira-text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jira_actActor {
+  font-weight: 600;
+  color: var(--jira-text);
+  margin-right: 4px;
+}
+
+.jira_actTime {
+  font-size: 11px;
+  color: var(--jira-text-3);
+  white-space: nowrap;
+  flex: none;
+}
+
+.jira_actIssueRef {
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  border: 1px solid transparent;
+  background: var(--jira-act-inner-bg);
+  border-radius: var(--jira-radius-s);
+  padding: 5px 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.jira_actIssueRef:hover {
+  background: var(--jira-hover-strong);
+  border-color: var(--jira-border-strong);
+}
+
+.jira_actIssueDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  flex: none;
+  background: var(--jira-accent);
+}
+
+.jira_actIssueDot_comment { background: var(--jira-st-progress); }
+.jira_actIssueDot_status { background: var(--jira-st-done); }
+.jira_actIssueDot_create { background: var(--jira-b-task-fg); }
+.jira_actIssueDot_edit { background: var(--jira-b-prio-med-fg); }
+
+.jira_actIssueTitle {
+  display: block;
+  width: 100%;
+  font-size: 12px;
+  color: var(--jira-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jira_changeChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.jira_changeChip {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 100%;
+  font-size: 11.5px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--jira-act-inner-bg);
+  border: 1px solid var(--jira-border);
+  color: var(--jira-text-2);
+  overflow-wrap: anywhere;
+}
+
+.jira_changeField {
+  color: var(--jira-text-3);
+  font-size: 11px;
+}
+
+.jira_changeFrom {
+  text-decoration: line-through;
+  opacity: 0.72;
+}
+
+.jira_changeArrow {
+  color: var(--jira-text-3);
+  font-size: 10.5px;
+}
+
+.jira_changeTo {
+  font-weight: 600;
+  color: var(--jira-text);
+}
+
+.jira_changeTo_done { color: var(--jira-b-done-fg); }
+.jira_changeTo_prog { color: var(--jira-b-prog-fg); }
+.jira_changeTo_ver { color: var(--jira-b-fix-fg); }
+
+.jira_quoteBox {
+  padding: 6px 9px;
+  border-radius: var(--jira-radius-s);
+  background: var(--jira-act-inner-bg);
+  border-left: 3px solid var(--jira-accent-border);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--jira-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.jira_quoteBoxClamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.jira_quoteExpandBtn {
+  align-self: flex-start;
+  border: none;
+  background: transparent;
+  color: var(--jira-accent);
+  font-family: inherit;
+  font-size: 11px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.jira_quoteExpandBtn:hover {
+  text-decoration: underline;
+}
+
+@container (max-width: 420px) {
+  .jira_activitySubtitle {
+    padding: 6px 8px;
+  }
+  .jira_activityScroll {
+    padding: 8px 8px 16px;
+  }
+  .jira_activityGroupItems {
+    padding-left: 13px;
+  }
+  .jira_actNodeDot {
+    left: -14px;
+  }
+  .jira_actCard {
+    padding: 8px 9px;
+  }
+}
+
+.jira_activityLoadMore {
+  display: flex;
+  justify-content: center;
+  padding: 12px 0 4px;
+}
+
+.jira_activityEnd {
+  text-align: center;
+  font-size: 11px;
+  padding: 12px 0 4px;
 }

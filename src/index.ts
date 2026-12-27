@@ -37,7 +37,6 @@ export const inject = [
   'webServer',
   'sessions',
   'workspaceRegistry',
-  'agents',
 ];
 
 export interface ConfigShape {

@@ -17,7 +17,7 @@ import {
   resetRememberedSessionId,
   trackCurrentSession,
 } from '../src/client/panel/session.js';
-import { registerPanelShortcut, SHORTCUT_DEFAULTS } from '../src/client/shortcut.js';
+import { panelOpenFor, registerPanelShortcut, SHORTCUT_DEFAULTS } from '../src/client/shortcut.js';
 import {
   formatDateTime,
   issueTypeBadgeClass,
@@ -224,16 +224,89 @@ describe('client race protection, write watcher, slots & boundary checks (Tasks 
       warnSpy.mockRestore();
     }
 
-    expect(SHORTCUT_DEFAULTS['desktop:windows']).toEqual({ code: 'KeyK', modifiers: ['primary'] });
-    expect(SHORTCUT_DEFAULTS['web:windows']).toEqual({
-      code: 'KeyK',
-      modifiers: ['primary', 'alt'],
-    });
+    expect(SHORTCUT_DEFAULTS['desktop:macos']).toEqual({ code: 'KeyK', modifiers: ['primary', 'alt'] });
+    expect(SHORTCUT_DEFAULTS['desktop:windows']).toEqual({ code: 'KeyK', modifiers: ['primary', 'alt'] });
+    expect(SHORTCUT_DEFAULTS['desktop:linux']).toEqual({ code: 'KeyK', modifiers: ['primary', 'alt'] });
+    expect(SHORTCUT_DEFAULTS['web:windows']).toBeUndefined();
+    expect(SHORTCUT_DEFAULTS['web:macos']).toBeUndefined();
+    expect(SHORTCUT_DEFAULTS['web:linux']).toBeUndefined();
     expect(pageModeOf({ view: 'summary' })).toBe('summary');
     expect(pageModeOf({ view: 'page', form: { state: { status: 'ready' } } })).toBe('native');
     expect(pageModeOf({ view: 'page', form: { state: { status: 'unavailable' } } })).toBe(
       'fallback',
     );
+  });
+
+  it('retries shortcut registration with empty defaults when default bindings conflict', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const receivedDefaults: Array<Record<string, unknown>> = [];
+      let disposed = false;
+      const fakeCtx = {
+        shortcuts: {
+          register: (cmd: { defaults: Record<string, unknown> }) => {
+            receivedDefaults.push(cmd.defaults);
+            if (Object.keys(cmd.defaults).length > 0) {
+              throw new Error('Conflicting shortcut defaults: jira.panel and session.search');
+            }
+            return () => {
+              disposed = true;
+            };
+          },
+        },
+      };
+
+      const dispose = registerPanelShortcut(fakeCtx as never, 'dsh-jira-panel');
+      expect(receivedDefaults).toHaveLength(2);
+      expect(receivedDefaults[0]).toBe(SHORTCUT_DEFAULTS);
+      expect(receivedDefaults[1]).toEqual({});
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+
+      dispose();
+      expect(disposed).toBe(true);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('toggles right sidebar closed only when expanded and Jira tab is active', () => {
+    const calls: string[] = [];
+    let expanded = false;
+    let activeKind: string | undefined;
+    const fakeSidebar = {
+      commandTarget: () => ({ id: 'target-1' }),
+      isExpanded: () => expanded,
+      active: () => (activeKind ? { id: 'tab-1', kind: activeKind } : undefined),
+      toggleExpanded: () => {
+        calls.push('toggleExpanded');
+        expanded = !expanded;
+      },
+      openTabFromTarget: (kind: string) => {
+        calls.push(`open:${kind}`);
+        expanded = true;
+        activeKind = kind;
+      },
+    };
+
+    const runShortcut = () => {
+      const res = panelOpenFor(fakeSidebar as never, 'dsh-jira-panel', null);
+      expect(res.status).toBe('handled');
+      if (res.status === 'handled') res.run();
+    };
+
+    // Collapsed -> open Jira
+    runShortcut();
+    expect(calls).toEqual(['open:dsh-jira-panel']);
+
+    // Expanded with another tab active -> switch to Jira without collapsing
+    activeKind = 'other-panel';
+    runShortcut();
+    expect(calls).toEqual(['open:dsh-jira-panel', 'open:dsh-jira-panel']);
+
+    // Expanded with Jira active -> collapse right sidebar
+    runShortcut();
+    expect(calls).toEqual(['open:dsh-jira-panel', 'open:dsh-jira-panel', 'toggleExpanded']);
+    expect(expanded).toBe(false);
   });
 
   it('registers main + sidebar.panellist only when both slots are ready and tracks fallback session id', () => {
@@ -400,17 +473,21 @@ describe('client race protection, write watcher, slots & boundary checks (Tasks 
       src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     const root = resolve(process.cwd(), 'src/client');
     const issuesSrc = stripComments(readFileSync(resolve(root, 'panel/issuesTab.tsx'), 'utf8'));
+    const issueListSrc = stripComments(readFileSync(resolve(root, 'panel/issueListView.tsx'), 'utf8'));
+    const releasesSrc = stripComments(readFileSync(resolve(root, 'panel/releasesTab.tsx'), 'utf8'));
+    const activitySrc = stripComments(readFileSync(resolve(root, 'panel/activityTab.tsx'), 'utf8'));
+    const headerSrc = stripComments(readFileSync(resolve(root, 'panel/panelHeader.tsx'), 'utf8'));
     const formSrc = stripComments(readFileSync(resolve(root, 'panel/inlineBindingForm.tsx'), 'utf8'));
     const detailSrc = stripComments(readFileSync(resolve(root, 'panel/issueDetailView.tsx'), 'utf8'));
     const hostSrc = stripComments(readFileSync(resolve(root, 'panel/panelHost.tsx'), 'utf8'));
     const settingsSrc = stripComments(readFileSync(resolve(root, 'settingsCard.tsx'), 'utf8'));
 
     const nativeTitleAttrRe = /<(?:button|a|span|div|input|label)\b[^>]*\btitle=/;
-    expect(issuesSrc).not.toMatch(/<select\b/);
-    expect(formSrc).not.toMatch(/<datalist\b/);
-    expect(issuesSrc).not.toMatch(nativeTitleAttrRe);
-    expect(detailSrc).not.toMatch(nativeTitleAttrRe);
-    expect(hostSrc).not.toMatch(nativeTitleAttrRe);
+    for (const src of [issuesSrc, issueListSrc, releasesSrc, activitySrc, headerSrc, formSrc, detailSrc, hostSrc]) {
+      expect(src).not.toMatch(/<select\b/);
+      expect(src).not.toMatch(/<datalist\b/);
+      expect(src).not.toMatch(nativeTitleAttrRe);
+    }
     expect(settingsSrc).toContain('更多配置');
     expect(settingsSrc).not.toContain('面板展示');
     expect(settingsSrc).not.toContain('更新配置');
@@ -442,7 +519,7 @@ describe('client race protection, write watcher, slots & boundary checks (Tasks 
     // Future tab without custom resolver falls back to Jira home
     expect(
       resolveTabExternalLink(
-        { id: 'future', label: 'Future', render: () => null },
+        { id: 'issues', label: 'Issues', render: () => null },
         {
           workspaceId: null,
           workspaceName: null,
@@ -471,6 +548,6 @@ describe('client race protection, write watcher, slots & boundary checks (Tasks 
 
     const contract = await checkCoreContractSync();
     expect(contract.warnings).toEqual([]);
-    expect(contract.installedVersion).toBe('0.1.0');
+    expect(contract.installedVersion).toBe('0.1.1');
   });
 });

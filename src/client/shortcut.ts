@@ -14,10 +14,9 @@ const SHORTCUT_DEGRADE = '[dsh-jira-panel] 快捷键服务不可用，跳过快�
 export const SHORTCUT_DEFAULTS: Readonly<
   Partial<Record<ShortcutProfileLike, ShortcutBindingLike>>
 > = {
-  'desktop:macos': { code: 'KeyK', modifiers: ['primary'] },
-  'desktop:windows': { code: 'KeyK', modifiers: ['primary'] },
-  'desktop:linux': { code: 'KeyK', modifiers: ['primary'] },
-  'web:windows': { code: 'KeyK', modifiers: ['primary', 'alt'] },
+  'desktop:macos': { code: 'KeyK', modifiers: ['primary', 'alt'] },
+  'desktop:windows': { code: 'KeyK', modifiers: ['primary', 'alt'] },
+  'desktop:linux': { code: 'KeyK', modifiers: ['primary', 'alt'] },
 };
 
 const REGIONS: ShortcutCommandLike['regions'] = ['page', 'editable', 'terminal'];
@@ -56,6 +55,10 @@ export function panelOpenFor(
     status: 'handled',
     run: () => {
       try {
+        if (sidebar?.isExpanded?.() === true && sidebar?.active?.()?.kind === kind) {
+          sidebar.toggleExpanded();
+          return;
+        }
         sidebar?.openTabFromTarget(kind, target);
       } catch {
         // Target expired; next keypress will re-capture
@@ -64,12 +67,16 @@ export function panelOpenFor(
   };
 }
 
-export function panelShortcutCommand(ctx: ClientContext, kind: string): ShortcutCommandLike {
+export function panelShortcutCommand(
+  ctx: ClientContext,
+  kind: string,
+  defaults: ShortcutCommandLike['defaults'] = SHORTCUT_DEFAULTS,
+): ShortcutCommandLike {
   return {
     id: JIRA_PANEL_COMMAND,
-    label: () => '打开 Jira 面板',
+    label: () => '切换 Jira 面板',
     aliases: ['jira', 'jira panel'],
-    defaults: SHORTCUT_DEFAULTS,
+    defaults,
     regions: REGIONS,
     modals: [],
     resolve: (context: ShortcutContextLike) =>
@@ -86,7 +93,15 @@ export function registerPanelShortcut(ctx: ClientContext, kind: string): () => v
   try {
     return shortcuts.register(panelShortcutCommand(ctx, kind));
   } catch (err) {
-    console.warn(SHORTCUT_DEGRADE, err);
-    return () => {};
+    console.warn(
+      '[dsh-jira-panel] 默认快捷键注册失败，回退为无默认键位注册（仍可在设置 → 快捷键中手动绑定）',
+      err,
+    );
+    try {
+      return shortcuts.register(panelShortcutCommand(ctx, kind, {}));
+    } catch (fallbackErr) {
+      console.warn(SHORTCUT_DEGRADE, fallbackErr);
+      return () => {};
+    }
   }
 }

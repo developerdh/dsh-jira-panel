@@ -3,9 +3,9 @@ schema: spec-driven
 context: |
   - 本仓为 dsh 插件壳，仅依赖 @jira-bridge/core；不形成反向包依赖，但实现并注入 core 定义的 CredentialsProvider、ConfigStore、Logger port（C-01）。
   - 权威事实源为现行规格与契约：对外契约 core-contract.md、硬约束 07-config-and-constraints.md（C-01~C-15）与本仓 openspec/ 能力规格；跨仓版本以本仓 package.json 精确依赖的 @jira-bridge/core 版本为准，随包核对上述两份规范文件，不复制其它仓正文，不硬编码其它仓文档路径（C-15）。
-  - 硬约束 C-05 未绑定不查询不展示，C-14 面板只读+跳转链接，写操作由 AI 经 core 工具完成；C-04 要求 host 将 core 14 工具注册进 dsh 工具运行时。
+  - 硬约束 C-05 未绑定不查询不展示，C-14 面板只读+跳转链接，写操作由 AI 经 core 工具完成；C-04 要求 host 将 core 17 工具注册进 dsh 工具运行时（连同 3 个绑定工具共 20 个）。
   - 工作区绑定、配置页、面板 UI 与 AI 绑定工具只属本壳；core 不感知工作区（C-02）。
-  - 路由前缀统一 /jira/api，全部统一 POST；路由 sessionId 为 dsh 宿主会话标识，与 MCP 的 Mcp-Session-Id 无关；仅需要解析当前工作区的路由强制要求 POST body 顶层 sessionId 并由 host 校验存在，现有 15 条配置/绑定/元数据/显式查询路由均豁免 sessionId；绑定唯一写入经 bindings.update 按 workspaceId 合并并经 host 串行队列防并发覆盖，settings.update 不含 workspaceBindings（C-10）。
+  - 路由前缀统一 /jira/api，全部统一 POST；路由 sessionId 为 dsh 宿主会话标识，与 MCP 的 Mcp-Session-Id 无关；仅需要解析当前工作区的路由强制要求 POST body 顶层 sessionId 并由 host 校验存在，现有 18 条配置/绑定/元数据/显式查询路由均豁免 sessionId；绑定唯一写入经 bindings.update 按 workspaceId 合并并经 host 串行队列防并发覆盖，settings.update 不含 workspaceBindings（C-10）。
   - AI 绑定工具为 jira_panel_bind、jira_panel_get_binding、jira_panel_unbind，无工作区返回 validation；绑定写入或 AI 经 core 写工具成功后触发面板刷新。
   - 宿主槽位不可用时跳过该入口注册并记录 warn，不等待重试；目标 dsh 版本与槽位/API 签名待实测核验，结果记入 docs/reference-facts.md，不写入正式契约。
   - Node >= 22、pnpm >= 10；面板列表默认每页 30 条并提供用户可调页大小与翻页控制；详情页采用自研轻量 wiki 渲染 + 固定白名单（覆盖描述、评论与文本类自定义字段，禁 <img>），超长文本默认折叠，附件按 filename 匹配首条链接、未命中保留纯文本。
@@ -22,4 +22,4 @@ rules:
   design:
     - 仅写架构与技术取舍，不复制跨仓契约表正文；必要时引用 C-xx。
   tasks:
-    - 每条任务须写明可验证的断言，且与 /jira/api 路由分组、host 注册 core 14 工具、AI 绑定工具全名、面板只读与跳转链接一致。
+    - 每条任务须写明可验证的断言，且与 /jira/api 路由分组、host 注册 core 17 工具、AI 绑定工具全名、面板只读与跳转链接一致。

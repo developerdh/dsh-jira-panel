@@ -209,6 +209,7 @@ export interface JiraSelectProps {
   compact?: boolean;
   placement?: 'auto' | 'top' | 'bottom';
   className?: string;
+  dataAttr?: string;
 }
 
 /**
@@ -224,6 +225,7 @@ export function JiraSelect(props: JiraSelectProps) {
     compact = false,
     placement = 'auto',
     className,
+    dataAttr,
   } = props;
 
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -382,6 +384,7 @@ export function JiraSelect(props: JiraSelectProps) {
         aria-controls={open ? listId : undefined}
         aria-label={ariaLabel}
         className={triggerClass}
+        {...(dataAttr ? { [dataAttr]: '' } : {})}
         onClick={() => (open ? closeMenu() : openMenu())}
         onKeyDown={handleKeyDown}
       >
