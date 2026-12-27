@@ -245,9 +245,13 @@ export async function dispatchJiraApi(
     case 'version.list':
       return core.listVersions(
         String(body.projectKey ?? ''),
-        body.status
-          ? { status: body.status as 'unreleased' | 'released' | 'archived' | 'all' }
-          : undefined,
+        {
+          ...(body.status !== undefined
+            ? { status: body.status as 'unreleased' | 'released' | 'archived' | 'all' }
+            : {}),
+          ...(body.startAt !== undefined ? { startAt: body.startAt as number } : {}),
+          ...(body.maxResults !== undefined ? { maxResults: body.maxResults as number } : {}),
+        },
         coreCtxFor(store, body.connection),
       );
 

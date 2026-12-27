@@ -14,7 +14,7 @@ import { SettingsCard } from '../settingsCard.js';
 import { JiraModalDialog, JiraTooltip } from '../ui/primitives.js';
 import { InlineBindingForm } from './inlineBindingForm.js';
 import { resolvePanelContext } from './panelContext.js';
-import { PanelHeader, PanelTabBar } from './panelHeader.js';
+import { PanelHeader, PanelTabBar, shouldShowTabBarRefresh } from './panelHeader.js';
 import { createRequestChannel } from './requestGuard.js';
 import { useSessionId } from './session.js';
 import {
@@ -416,6 +416,7 @@ export function PanelBody(props: PanelBodyProps) {
         activeTabId={activeTabId}
         loading={loadingByTab[activeTabId]}
         filterToggle={filterToggleByTab[activeTabId] ?? null}
+        showRefresh={shouldShowTabBarRefresh(tabSubContexts[activeTabId])}
         onActivateTab={activateTab}
         onRefresh={refreshActiveTab}
       />

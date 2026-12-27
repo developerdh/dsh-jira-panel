@@ -325,17 +325,23 @@ export const listStatuses = (
 export const listIssueTypes = (connection?: string, signal?: AbortSignal) =>
   callApi<IssueTypeDto[]>('issuetype.list', connection ? { connection } : {}, { signal });
 export const listVersions = (
-  projectKey: string,
-  status?: VersionStatusFilter,
-  connection?: string,
+  params: {
+    projectKey: string;
+    status?: VersionStatusFilter;
+    startAt?: number;
+    maxResults?: number;
+    connection?: string;
+  },
   signal?: AbortSignal,
 ) =>
-  callApi<ProjectVersion[]>(
+  callApi<PageDto<ProjectVersion>>(
     'version.list',
     {
-      projectKey,
-      ...(status ? { status } : {}),
-      ...(connection ? { connection } : {}),
+      projectKey: params.projectKey,
+      ...(params.status !== undefined ? { status: params.status } : {}),
+      ...(params.startAt !== undefined ? { startAt: params.startAt } : {}),
+      ...(params.maxResults !== undefined ? { maxResults: params.maxResults } : {}),
+      ...(params.connection ? { connection: params.connection } : {}),
     },
     { signal },
   );

@@ -2,7 +2,7 @@ import { IssueBoardIcon } from '../ui/panelIcon.js';
 import { JiraTooltip } from '../ui/primitives.js';
 import type { PanelContext } from './panelContext.js';
 import { PANEL_TABS, type TabExternalLink, type TabFilterToggleState } from './tabs.js';
-import type { PanelTabId } from './tabKeepAlive.js';
+import type { PanelTabId, TabSubContext } from './tabKeepAlive.js';
 
 export interface PanelHeaderProps {
   context: PanelContext;
@@ -150,17 +150,36 @@ export function PanelHeader(props: PanelHeaderProps) {
   );
 }
 
+/** Hide Row 2 TabBar refresh icon when drilled into L2/L3/detail views that own their own refresh. */
+export function shouldShowTabBarRefresh(subContext?: TabSubContext): boolean {
+  if (!subContext) return true;
+  return (
+    subContext.level !== 'detail' &&
+    subContext.level !== 'L2' &&
+    subContext.level !== 'L3' &&
+    !subContext.issueKey
+  );
+}
+
 export interface PanelTabBarProps {
   activeTabId: PanelTabId;
   loading: boolean;
   filterToggle?: TabFilterToggleState | null;
+  showRefresh?: boolean;
   onActivateTab: (tabId: PanelTabId) => void;
   onRefresh: () => void;
 }
 
 /** Row 2: independent view tab bar with optional filter toggle (left) and refresh icon (right). */
 export function PanelTabBar(props: PanelTabBarProps) {
-  const { activeTabId, loading, filterToggle = null, onActivateTab, onRefresh } = props;
+  const {
+    activeTabId,
+    loading,
+    filterToggle = null,
+    showRefresh = true,
+    onActivateTab,
+    onRefresh,
+  } = props;
   const activeTab = PANEL_TABS.find((t) => t.id === activeTabId) ?? PANEL_TABS[0];
 
   const filterTip = filterToggle
@@ -191,77 +210,81 @@ export function PanelTabBar(props: PanelTabBarProps) {
         ))}
       </div>
 
-      <div className="jira_tabBarActions">
-        {filterToggle && (
-          <JiraTooltip content={filterTip} side="bottom">
-            <button
-              type="button"
-              className={
-                !filterToggle.collapsed || filterToggle.activeCount > 0
-                  ? 'jira_iconBtn jira_filterToggleBtn jira_iconBtnActive'
-                  : 'jira_iconBtn jira_filterToggleBtn'
-              }
-              aria-label={filterTip}
-              aria-expanded={!filterToggle.collapsed}
-              data-dsh-jira-panel-filter-toggle=""
-              onClick={filterToggle.onToggle}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="M3 5h18l-7 8v5l-4 2v-7L3 5z"
-                  stroke="currentColor"
-                  strokeWidth="1.75"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              {filterToggle.collapsed && filterToggle.activeCount > 0 && (
-                <span className="jira_filterCountBadge" aria-hidden="true">
-                  {filterToggle.activeCount}
-                </span>
-              )}
-            </button>
-          </JiraTooltip>
-        )}
+      {(filterToggle || showRefresh) && (
+        <div className="jira_tabBarActions">
+          {filterToggle && (
+            <JiraTooltip content={filterTip} side="bottom">
+              <button
+                type="button"
+                className={
+                  !filterToggle.collapsed || filterToggle.activeCount > 0
+                    ? 'jira_iconBtn jira_filterToggleBtn jira_iconBtnActive'
+                    : 'jira_iconBtn jira_filterToggleBtn'
+                }
+                aria-label={filterTip}
+                aria-expanded={!filterToggle.collapsed}
+                data-dsh-jira-panel-filter-toggle=""
+                onClick={filterToggle.onToggle}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    d="M3 5h18l-7 8v5l-4 2v-7L3 5z"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                {filterToggle.collapsed && filterToggle.activeCount > 0 && (
+                  <span className="jira_filterCountBadge" aria-hidden="true">
+                    {filterToggle.activeCount}
+                  </span>
+                )}
+              </button>
+            </JiraTooltip>
+          )}
 
-        <JiraTooltip content={loading ? '正在刷新…' : `刷新${activeTab.label}`} side="bottom">
-          <button
-            type="button"
-            className={
-              loading
-                ? 'jira_iconBtn jira_tabRefreshBtn jira_iconBtnBusy'
-                : 'jira_iconBtn jira_tabRefreshBtn'
-            }
-            aria-label="刷新"
-            disabled={loading}
-            data-dsh-jira-panel-refresh=""
-            onClick={onRefresh}
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              className={loading ? 'jira_spin' : undefined}
-              aria-hidden="true"
-            >
-              <path
-                d="M21 12a9 9 0 1 1-2.64-6.36L21 8"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M21 3v5h-5"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
-        </JiraTooltip>
-      </div>
+          {showRefresh && (
+            <JiraTooltip content={loading ? '正在刷新…' : `刷新${activeTab.label}`} side="bottom">
+              <button
+                type="button"
+                className={
+                  loading
+                    ? 'jira_iconBtn jira_tabRefreshBtn jira_iconBtnBusy'
+                    : 'jira_iconBtn jira_tabRefreshBtn'
+                }
+                aria-label="刷新"
+                disabled={loading}
+                data-dsh-jira-panel-refresh=""
+                onClick={onRefresh}
+              >
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  className={loading ? 'jira_spin' : undefined}
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M21 12a9 9 0 1 1-2.64-6.36L21 8"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d="M21 3v5h-5"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            </JiraTooltip>
+          )}
+        </div>
+      )}
     </div>
   );
 }

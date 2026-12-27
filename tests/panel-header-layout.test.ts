@@ -11,7 +11,7 @@ import {
   resolveContextDisplayName,
   resolvePanelContext,
 } from '../src/client/panel/panelContext.js';
-import { PanelHeader, PanelTabBar } from '../src/client/panel/panelHeader.js';
+import { PanelHeader, PanelTabBar, shouldShowTabBarRefresh } from '../src/client/panel/panelHeader.js';
 import {
   applyBindingSave,
   cancelBindingEdit,
@@ -296,6 +296,24 @@ describe('two-row header & tab bar rendering (Tasks 1.2, 2.1, 2.3)', () => {
     );
     expect(busy).toContain('disabled=""');
     expect(busy).toContain('jira_iconBtnBusy');
+
+    // When drilled into Releases L2 / L3 or Issue detail, hide TabBar refresh button
+    expect(shouldShowTabBarRefresh(undefined)).toBe(true);
+    expect(shouldShowTabBarRefresh({ projectKey: 'EAP', level: 'L1' })).toBe(true);
+    expect(shouldShowTabBarRefresh({ projectKey: 'EAP', versionId: '100', level: 'L2' })).toBe(false);
+    expect(shouldShowTabBarRefresh({ issueKey: 'EAP-1', level: 'detail' })).toBe(false);
+    expect(shouldShowTabBarRefresh({ projectKey: 'EAP', versionId: '100', issueKey: 'EAP-1', level: 'L3' })).toBe(false);
+    const detailBar = renderToStaticMarkup(
+      createElement(PanelTabBar, {
+        activeTabId: 'issues',
+        loading: false,
+        showRefresh: false,
+        onActivateTab: () => {},
+        onRefresh: () => {},
+      }),
+    );
+    expect(detailBar).not.toContain('data-dsh-jira-panel-refresh=""');
+    expect(detailBar).not.toContain('jira_tabBarActions');
 
     // Active tab seamlessly fuses with content surface via -1px strip overlap & matching bottom border
     const css = readSrc('jira.module.css');

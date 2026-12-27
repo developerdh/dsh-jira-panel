@@ -122,8 +122,8 @@
 ## 5. 快捷键
 
 - 通过可选服务嵌套注入 `ctx.inject(['shortcuts'], (scope) => ...)` 注册命令 `id: 'jira.panel'`。
-- 默认键位：`desktop:macos` / `desktop:windows` / `desktop:linux` / `web:windows` 统一绑定 `{ code: 'KeyK', modifiers: ['primary', 'alt'] }`（Windows/Linux `Ctrl+Alt+K`，macOS `Cmd+Alt+K`，避免与系统 `Ctrl+K` 冲突；`web:macos` / `web:linux` 按宿主 Web 白名单约束不设默认）。
-- 激活路径：`sidebarRight.commandTarget(context.target)` → `sidebarRight.openTabFromTarget('dsh-jira-panel', target)`；服务缺失或注册失败记 `warn` 降级，不阻塞面板与开始页卡片。
+- 默认键位：`desktop:macos` / `desktop:windows` / `desktop:linux` 绑定 `{ code: 'KeyK', modifiers: ['primary', 'alt'] }`（Windows/Linux `Ctrl+Alt+K`，macOS `Cmd+Alt+K`，避免与系统 `Ctrl+K` 冲突）；`web:windows` / `web:macos` / `web:linux` 不设默认键位（实测 `web:windows` 的 `Ctrl+Alt+K` 与宿主内置 `session.search` 冲突，仍可在「设置 → 快捷键」中手动绑定）。
+- 激活路径：`sidebarRight.commandTarget(context.target)` → 若 `isExpanded() && active()?.kind === 'dsh-jira-panel'` 则调用 `toggleExpanded()` 折叠收起右侧栏，否则调用 `sidebarRight.openTabFromTarget('dsh-jira-panel', target)`；带默认键位注册抛错时自动以 `defaults: {}` 重试一次（确保设置页仍保留改键入口），服务缺失或重试仍失败时记 `warn` 降级，不阻塞面板与开始页卡片。
 
 ---
 

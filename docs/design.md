@@ -87,7 +87,7 @@ type WorkspaceBindingMap = Record<string, WorkspaceBinding>;  // workspaceId -> 
 | `/jira/api/issuetype.list` | 不需要 | `{ connection? }` | `IssueType[]` |
 | `/jira/api/createmeta.get` | 不需要 | `{ projectKey: string, issueTypeId: string, connection? }` | `CreateMeta` |
 | `/jira/api/issue.transitions.get` | 不需要 | `{ key: string, connection? }` | `Transition[]` |
-| `/jira/api/version.list` | 不需要 | `{ projectKey: string, status?: 'unreleased' \| 'released' \| 'archived' \| 'all', connection? }` | `ProjectVersion[]` |
+| `/jira/api/version.list` | 不需要 | `{ projectKey: string, status?: 'unreleased' \| 'released' \| 'archived' \| 'all', startAt?: number, maxResults?: number, connection? }` | `Page<ProjectVersion>` |
 | `/jira/api/version.counts` | 不需要 | `{ versionId: string, connection? }` | `VersionIssueCounts` |
 | `/jira/api/activity.list` | 不需要 | `{ scope: JiraQueryScope, startAt?, maxIssues?, maxEvents?, types?, connection? }` | `ActivityPage` |
 

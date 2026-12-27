@@ -16,7 +16,7 @@
 - **AI 工具（host 半）**：注册 [`@jira-bridge/core`](https://github.com/developerdh/jira-bridge) 的 17 个 `jira_*` 工具（JQL 搜索、Issue 详情与评论、带必填字段校验的状态流转、指派，用户/项目/状态/字段/问题类型/创建元数据只读查询，以及版本列表/版本计数/活动流查询）和 3 个工作区绑定工具（`jira_panel_get_binding`、`jira_panel_bind`、`jira_panel_unbind`）。写操作或绑定更新成功后自动刷新面板。
 - **连接与凭据隔离**：Jira PAT（Bearer Token）统一交由 dsh 凭据服务管理（credential-ref），配置与日志不落明文；client 半仅通过 `/jira/api/*` POST 路由通信，不直接接触 Token。
 - **三处同源配置页**：① 宿主设置页分区；② 插件管理页配置槽位（`plugins.bundle.config` / `plugins.row.config`）；③ 面板头部齿轮覆盖层。连接配置与工作区绑定写入分离并串行化，避免并发覆盖。
-- **快捷键**：命令 `jira.panel`，桌面端与 Web 端统一为 `Ctrl+Alt+K`（macOS `Cmd+Alt+K`）。
+- **快捷键**：命令 `jira.panel`（切换 Jira 面板）；桌面端默认 `Ctrl+Alt+K`（macOS `Cmd+Alt+K`），Web 端默认不绑键（避免与宿主内置 `session.search` 冲突）。当右侧栏已展开且当前激活的是 Jira 页签时，再按一次会折叠收起右侧栏（保留页签状态）。所有端均可在「设置 → 快捷键」中自定义绑定；若默认键位与其他命令冲突，插件会自动回退为无默认键位注册以确保改键入口可用。
 
 ## 界面预览
 

@@ -282,9 +282,15 @@ describe('host routes, core 17 tools + 3 AI binding tools & workspace resolution
 
   it('forwards version.list / version.counts / activity.list without sessionId and preserves unified HTTP-200 envelope and error codes', async () => {
     const { store, resolveWorkspace } = setupHost();
-    const versions = [
-      { id: '10010', name: 'v1.1', released: false, archived: false, overdue: false },
-    ];
+    const versions = {
+      items: [
+        { id: '10010', name: 'v1.1', released: false, archived: false, overdue: false },
+      ],
+      total: 1,
+      startAt: 0,
+      maxResults: 20,
+      hasMore: false,
+    };
     const counts = {
       issuesFixedCount: 12,
       issuesUnresolvedCount: 3,
@@ -308,7 +314,7 @@ describe('host routes, core 17 tools + 3 AI binding tools & workspace resolution
 
     const listVersions = vi.fn(async (projectKey: string, opts?: unknown) => {
       expect(projectKey).toBe('PROJ');
-      expect(opts).toEqual({ status: 'unreleased' });
+      expect(opts).toEqual({ status: 'unreleased', startAt: 0, maxResults: 20 });
       return versions;
     });
     const getVersionCounts = vi.fn(async (versionId: string) => {
@@ -327,7 +333,13 @@ describe('host routes, core 17 tools + 3 AI binding tools & workspace resolution
     } as unknown as JiraCore;
     const deps = { core: stubCore, store, resolveWorkspace };
 
-    expect(await dispatchJiraApi('version.list', { projectKey: 'PROJ', status: 'unreleased' }, deps)).toEqual(versions);
+    expect(
+      await dispatchJiraApi(
+        'version.list',
+        { projectKey: 'PROJ', status: 'unreleased', startAt: 0, maxResults: 20 },
+        deps,
+      ),
+    ).toEqual(versions);
     expect(await dispatchJiraApi('version.counts', { versionId: '10010' }, deps)).toEqual(counts);
     expect(
       await dispatchJiraApi(
@@ -387,16 +399,22 @@ describe('host routes, core 17 tools + 3 AI binding tools & workspace resolution
     const fetchMock = vi.fn<FetchLike>(async (url, init) => {
       const u = String(url);
       urls.push(u);
-      if (u === 'https://jira.example.com/rest/api/2/project/PROJ/versions') {
-        return jsonResponse([{ id: '10010', name: 'v1.0', released: false, archived: false, overdue: false }]);
+      if (u.includes('/rest/api/2/project/PROJ/version?')) {
+        return jsonResponse({
+          startAt: 0,
+          maxResults: 50,
+          total: 1,
+          isLast: true,
+          values: [{ id: '10010', name: 'v1.0', released: false, archived: false, overdue: false }],
+        });
       }
-      if (u === 'https://jira.example.com/rest/api/2/version/10010/relatedIssueCounts') {
+      if (u.endsWith('/rest/api/2/version/10010/relatedIssueCounts')) {
         return jsonResponse({ issuesFixedCount: 10, issuesAffectedCount: 1 });
       }
-      if (u === 'https://jira.example.com/rest/api/2/version/10010/unresolvedIssueCount') {
+      if (u.endsWith('/rest/api/2/version/10010/unresolvedIssueCount')) {
         return jsonResponse(3);
       }
-      if (u === 'https://jira.example.com/rest/api/2/search') {
+      if (u.endsWith('/rest/api/2/search')) {
         expect((init?.body as string)).toContain('ORDER BY updated DESC');
         return jsonResponse({
           startAt: 0,
@@ -412,10 +430,16 @@ describe('host routes, core 17 tools + 3 AI binding tools & workspace resolution
 
     const versions = (await dispatchJiraApi(
       'version.list',
-      { projectKey: 'PROJ', status: 'unreleased' },
+      { projectKey: 'PROJ', status: 'unreleased', startAt: 0, maxResults: 20 },
       realDeps,
-    )) as Array<{ id: string; name: string }>;
-    expect(versions).toMatchObject([{ id: '10010', name: 'v1.0' }]);
+    )) as { items: Array<{ id: string; name: string }>; total: number; startAt: number; maxResults: number; hasMore: boolean };
+    expect(versions).toMatchObject({
+      items: [{ id: '10010', name: 'v1.0' }],
+      total: 1,
+      startAt: 0,
+      maxResults: 20,
+      hasMore: false,
+    });
 
     const counts = await dispatchJiraApi('version.counts', { versionId: '10010' }, realDeps);
     expect(counts).toEqual({
@@ -431,9 +455,9 @@ describe('host routes, core 17 tools + 3 AI binding tools & workspace resolution
       realDeps,
     );
     expect(activity).toMatchObject({ items: [], nextStartAt: 0, hasMore: false });
-    expect(urls).toContain('https://jira.example.com/rest/api/2/project/PROJ/versions');
-    expect(urls).toContain('https://jira.example.com/rest/api/2/version/10010/relatedIssueCounts');
-    expect(urls).toContain('https://jira.example.com/rest/api/2/version/10010/unresolvedIssueCount');
+    expect(urls.some((u) => u.includes('/rest/api/2/project/PROJ/version?'))).toBe(true);
+    expect(urls.some((u) => u.endsWith('/rest/api/2/version/10010/relatedIssueCounts'))).toBe(true);
+    expect(urls.some((u) => u.endsWith('/rest/api/2/version/10010/unresolvedIssueCount'))).toBe(true);
   });
 
   it('registers and fully disposes all 20 tools on context teardown (C-04)', () => {

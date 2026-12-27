@@ -21,13 +21,23 @@ import {
   type JiraSelectOption,
 } from '../ui/primitives.js';
 import { InlineBindingForm } from './inlineBindingForm.js';
-import { IssueListView } from './issueListView.js';
+import { IssueListView, parseTargetPage } from './issueListView.js';
 import { createRequestChannel } from './requestGuard.js';
 import type { PanelQueryContext } from './tabs.js';
 import type { TabSubContext } from './tabKeepAlive.js';
 import { buildVersionIssueJql, fetchVersionCountsBounded } from './versionCounts.js';
 
 type ReleaseStatus = Exclude<VersionStatusFilter, 'all'>;
+
+export const VERSION_PAGE_SIZE_OPTIONS = [10, 20, 30, 50, 100] as const;
+export const DEFAULT_VERSION_PAGE_SIZE = 20;
+
+const VERSION_PAGE_SIZE_SELECT_OPTIONS: readonly JiraSelectOption[] = VERSION_PAGE_SIZE_OPTIONS.map(
+  (size) => ({
+    value: String(size),
+    label: `${size} 条/页`,
+  }),
+);
 
 const STATUS_FILTERS: ReadonlyArray<{ value: ReleaseStatus; label: string }> = [
   { value: 'unreleased', label: '未发布' },
@@ -116,7 +126,12 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
   const [selectedProject, setSelectedProject] = useState<string | null>(
     resolution.projects[0] ?? null,
   );
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_VERSION_PAGE_SIZE);
+  const [pageInput, setPageInput] = useState('1');
   const [versions, setVersions] = useState<ProjectVersion[]>([]);
+  const [totalVersions, setTotalVersions] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [counts, setCounts] = useState<Record<string, VersionIssueCounts>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -146,9 +161,28 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
     resolution.projects,
   );
 
-  // Reset project selection, counts & drill on binding/workspace change
+  const totalPages = Math.max(1, Math.ceil(totalVersions / pageSize));
+
+  useEffect(() => {
+    setPageInput(String(page));
+  }, [page]);
+
+  const commitPageJump = () => {
+    const target = parseTargetPage(pageInput, totalPages);
+    if (target === null) {
+      setPageInput(String(page));
+      return;
+    }
+    setPage(target);
+    setPageInput(String(target));
+  };
+
+  // Reset project selection, pagination, counts & drill on binding/workspace change
   useEffect(() => {
     setSelectedProject(resolution.projects[0] ?? null);
+    setPage(1);
+    setTotalVersions(0);
+    setHasMore(false);
     setCounts({});
     setDrill(null);
     setSupplementOpen(false);
@@ -162,10 +196,19 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceId, sessionId, bindingKey, connectionName]);
 
-  // Clear counts only when switching active project (never during in-place refresh)
+  // Clear counts and reset page only when switching active project (never during in-place refresh)
   useEffect(() => {
     setCounts({});
+    setPage(1);
   }, [activeProjectKey]);
+
+  // Scroll version list back to top when page, pageSize, statusFilter or project changes
+  useEffect(() => {
+    if (l1ScrollRef.current) {
+      l1ScrollRef.current.scrollTop = 0;
+    }
+    l1ScrollTopRef.current = 0;
+  }, [page, pageSize, statusFilter, activeProjectKey]);
 
   // Auto-reset the target project when the parsed project list changes
   useEffect(() => {
@@ -207,6 +250,8 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
       const curBinding = bindingRef.current;
       if (!workspaceId || !curBinding || !activeProjectKey || resolution.kind === 'degraded') {
         setVersions([]);
+        setTotalVersions(0);
+        setHasMore(false);
         setCounts({});
         setLoading(false);
         setError(null);
@@ -220,17 +265,34 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
         setError(null);
       }
       try {
-        const list = await listVersions(activeProjectKey, statusFilter, connectionName, signal);
+        const res = await listVersions(
+          {
+            projectKey: activeProjectKey,
+            status: statusFilter,
+            startAt: (page - 1) * pageSize,
+            maxResults: pageSize,
+            connection: connectionName,
+          },
+          signal,
+        );
         if (!versionsChannelRef.current.isCurrent(seq)) return;
-        setVersions(list);
+        const nextTotalPages = Math.max(1, Math.ceil(res.total / pageSize));
+        if (res.total > 0 && page > nextTotalPages) {
+          setTotalVersions(res.total);
+          setPage(nextTotalPages);
+          return;
+        }
+        setVersions(res.items);
+        setTotalVersions(res.total);
+        setHasMore(res.hasMore);
         if (silent) setError(null);
-        if (list.length === 0) {
+        if (res.items.length === 0) {
           return;
         }
 
         const { seq: countSeq, signal: countSignal } = countsChannelRef.current.begin();
         const result = await fetchVersionCountsBounded(
-          list.map((v) => v.id),
+          res.items.map((v) => v.id),
           (versionId, sig) => fetchVersionCounts(versionId, connectionName, sig),
           {
             signal: countSignal,
@@ -258,7 +320,7 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
         if (versionsChannelRef.current.isCurrent(seq)) setLoading(false);
       }
     },
-    [workspaceId, bindingKey, activeProjectKey, resolution.kind, statusFilter, connectionName],
+    [workspaceId, bindingKey, activeProjectKey, resolution.kind, statusFilter, page, pageSize, connectionName],
   );
 
   useEffect(() => {
@@ -509,7 +571,10 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
                 placement="bottom"
                 className="jira_releaseProjectSelect"
                 dataAttr="data-dsh-jira-panel-release-project-select"
-                onChange={(val) => setSelectedProject(val)}
+                onChange={(val) => {
+                  setSelectedProject(val);
+                  setPage(1);
+                }}
               />
             </div>
           )}
@@ -526,7 +591,10 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
                     ? 'jira_pillBtn jira_pillBtnActive'
                     : 'jira_pillBtn'
                 }
-                onClick={() => setStatusFilter(item.value)}
+                onClick={() => {
+                  setStatusFilter(item.value);
+                  setPage(1);
+                }}
               >
                 {item.label}
               </button>
@@ -622,8 +690,131 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
           {loading && (
             <JiraPanelLoadingOverlay
               label={versions.length > 0 ? '正在刷新版本…' : '正在加载版本…'}
+              offsetBottom
             />
           )}
+        </div>
+
+        {/* Floating bottom pagination bar matching IssueListView */}
+        <div className="jira_floatingPagination" data-dsh-jira-panel-release-pagination="">
+          <span className="jira_muted jira_pageTotal">共 {totalVersions} 条</span>
+          <div className="jira_paginationControls">
+            <JiraSelect
+              ariaLabel="每页显示条数"
+              value={String(pageSize)}
+              options={VERSION_PAGE_SIZE_SELECT_OPTIONS}
+              compact
+              placement="top"
+              onChange={(val) => {
+                setPageSize(Number(val));
+                setPage(1);
+              }}
+            />
+            <JiraTooltip content="首页" side="top">
+              <button
+                type="button"
+                className="jira_iconBtn"
+                aria-label="首页"
+                disabled={page <= 1 || loading}
+                onClick={() => setPage(1)}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    d="M6 6v12M18 18l-6-6 6-6"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            </JiraTooltip>
+            <JiraTooltip content="上一页" side="top">
+              <button
+                type="button"
+                className="jira_iconBtn"
+                aria-label="上一页"
+                disabled={page <= 1 || loading}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    d="M15 18l-6-6 6-6"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            </JiraTooltip>
+            <div className="jira_pageJumpGroup">
+              <JiraTooltip
+                content={totalPages > 1 ? '输入页码按回车跳转' : null}
+                side="top"
+              >
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  className="jira_pageJumpInput jira_mono"
+                  aria-label="跳转页码"
+                  value={pageInput}
+                  disabled={totalPages <= 1 || loading}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onChange={(e) => setPageInput(e.target.value.replace(/[^\d]/g, ''))}
+                  onBlur={commitPageJump}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      commitPageJump();
+                      e.currentTarget.blur();
+                    } else if (e.key === 'Escape') {
+                      setPageInput(String(page));
+                      e.currentTarget.blur();
+                    }
+                  }}
+                />
+              </JiraTooltip>
+              <span className="jira_muted jira_mono jira_pageTotalSep">/ {totalPages}</span>
+            </div>
+            <JiraTooltip content="下一页" side="top">
+              <button
+                type="button"
+                className="jira_iconBtn"
+                aria-label="下一页"
+                disabled={!hasMore || page >= totalPages || loading}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    d="M9 18l6-6-6-6"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            </JiraTooltip>
+            <JiraTooltip content="尾页" side="top">
+              <button
+                type="button"
+                className="jira_iconBtn"
+                aria-label="尾页"
+                disabled={page >= totalPages || loading}
+                onClick={() => setPage(totalPages)}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    d="M18 6v12M6 18l6-6-6-6"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            </JiraTooltip>
+          </div>
         </div>
       </div>
 
@@ -634,6 +825,7 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
             queryCtx={queryCtx}
             scope={drillScope}
             initialFilterCollapsed
+            showRefreshButton
             statusesProjectKey={drill.projectKey}
             emptyText="该版本下暂无符合筛选条件的 Issue。"
             onDetailKeyChange={(issueKey) => {
@@ -641,7 +833,7 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
                 prev ? { ...prev, detailKey: issueKey } : prev,
               );
             }}
-            renderHeader={({ filterToggle }) => (
+            renderHeader={({ filterToggle, refreshButton }) => (
               <div className="jira_releaseSubHeader">
                 <div className="jira_releaseSubTitleRow">
                   <JiraTooltip content="返回版本列表" side="bottom">
@@ -670,6 +862,7 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
                   </div>
                   <div className="jira_bindingHeaderActions">
                     {filterToggle}
+                    {refreshButton}
                   </div>
                 </div>
               </div>

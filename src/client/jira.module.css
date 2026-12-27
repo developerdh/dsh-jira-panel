@@ -2564,6 +2564,7 @@ body[data-ds-dark-theme] {
   overflow-y: auto;
   overflow-x: hidden;
   box-sizing: border-box;
+  padding-bottom: 68px;
 }
 
 .jira_versionList {

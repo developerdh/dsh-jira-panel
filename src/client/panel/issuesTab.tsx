@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { InlineBindingForm } from './inlineBindingForm.js';
 import { IssueListView } from './issueListView.js';
 import type { PanelQueryContext } from './tabs.js';
@@ -7,7 +8,14 @@ export { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS, parseTargetPage } from './issueLi
 /** Issues tab: unbound states + shared IssueListView with expanded filter bar by default. */
 export function IssuesTab(props: { queryCtx: PanelQueryContext }) {
   const { queryCtx } = props;
-  const { workspaceId, workspaceName, sessionId, binding, onBindingChanged } = queryCtx;
+  const { workspaceId, workspaceName, sessionId, binding, onBindingChanged, onSubContextChange } =
+    queryCtx;
+
+  useEffect(() => {
+    if (!workspaceId || !binding) {
+      onSubContextChange?.(undefined);
+    }
+  }, [workspaceId, binding, onSubContextChange]);
 
   // Unbound / no workspace: C-05 no query, no display, show inline bind entry
   if (!workspaceId) {
@@ -43,6 +51,9 @@ export function IssuesTab(props: { queryCtx: PanelQueryContext }) {
       initialFilterCollapsed={false}
       liftFilterToggleToTabBar
       dataAttr="data-dsh-jira-panel-issues"
+      onDetailKeyChange={(issueKey) => {
+        onSubContextChange?.(issueKey ? { issueKey, level: 'detail' } : undefined);
+      }}
     />
   );
 }
