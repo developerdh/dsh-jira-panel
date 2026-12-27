@@ -4,7 +4,14 @@
 
 - 本仓是 dsh 插件壳，仅依赖 `@jira-bridge/core`；不形成对 core 的反向包依赖，但实现并注入 core 定义的 `CredentialsProvider`、`ConfigStore`、`Logger` port（C-01）。
 - 工作区绑定、配置页、面板 UI 与 AI 绑定工具均属本壳；core 不感知工作区（C-02）。
-- 本仓能力行为以 `openspec/` 规格为准，实现设计见 `docs/design.md`，环境前置与联调见 `docs/environment.md`；不复制跨仓基线正文。
+- 本仓能力行为以 `openspec/` 规格为准，实现设计见 `docs/design.md`，前端视觉/控件/刷新规则见 `docs/ui-guidelines.md`，环境前置与联调见 `docs/environment.md`；不复制跨仓基线正文。
+
+## 前端界面与交互规范（详见 `docs/ui-guidelines.md`）
+
+- **统一自绘控件**：严禁使用原生 HTML `<select>`、`<datalist>` 与原生 `title` 属性；下拉、多选、悬浮提示与弹窗统一使用 `JiraSelect`、`JiraMultiSelect`、`JiraTooltip`、`JiraModalDialog`。
+- **纯图标工具栏与标签融合**：顶栏操作（「修改绑定 / 外链 / 设置」）、第 2 行「筛选 / 刷新」及返回按钮均为纯图标 `.jira_iconBtn` + `JiraTooltip`（不带文字）；Issues 筛选图标位于第 2 行刷新左侧；激活标签必须与内容区同底无缝融合。
+- **主动刷新 vs 后台无感刷新**：主动刷新（手动点击/首次加载/切换筛选）仅刷新当前激活页签并展示局部居中 `<JiraPanelLoadingOverlay />` 与刷新图标旋转；定时轮询、切回静默探测与版本计数更新必须完全无感（不触发 `loading`、不闪烁计数、不先清空旧 `counts`、不打断输入与阅读），子列表 `scope`/`binding` 须保持引用稳定。
+- **活动日志与快捷键边界**：活动日志保留原型空心圆点 + 竖向轴线（不用卡片左侧粗色条），头像置首行行内以保证窄屏全宽内容；`SHORTCUT_DEFAULTS` 仅声明宿主白名单允许的 4 个 profile（`desktop:macos/windows/linux` + `web:windows`，统一 `primary+alt+K`），不得添加 `web:linux` / `web:macos`。
 
 ## 跨仓引用规则
 

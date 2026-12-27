@@ -127,7 +127,7 @@ describe('shared panel context resolver (Task 1.1)', () => {
     const unbound = resolvePanelContext(null, CATALOG);
     expect(unbound).toMatchObject({
       mode: 'none',
-      displayName: '全部项目',
+      displayName: '未绑定',
       jql: '',
       isJql: false,
       projects: [],
@@ -144,6 +144,7 @@ describe('shared panel context resolver (Task 1.1)', () => {
     expect(resolveContextDisplayName('single', CATALOG.slice(0, 1), '   ')).toBe('企业应用平台');
     expect(resolveContextDisplayName('multiple', CATALOG, '  ')).toBe('多项目');
     expect(resolveContextDisplayName('none', [], '  ')).toBe('全部项目');
+    expect(resolveContextDisplayName('none', [], undefined, false)).toBe('未绑定');
 
     expect(
       resolvePanelContext({ jql: JQL_MULTI, label: '  跨项目巡检  ' }, CATALOG).displayName,
@@ -233,6 +234,13 @@ describe('two-row header & tab bar rendering (Tasks 1.2, 2.1, 2.3)', () => {
     expect(none).not.toContain('data-dsh-jira-panel-context-key=""');
     expect(none).toContain('data-dsh-jira-panel-context-jql=""');
 
+    const unbound = renderHeader(null);
+    expect(unbound).toContain('data-mode="none"');
+    expect(unbound).toContain('未绑定');
+    expect(unbound).toContain('jira_contextNameMuted');
+    expect(unbound).not.toContain('data-dsh-jira-panel-context-key=""');
+    expect(unbound).not.toContain('data-dsh-jira-panel-context-jql=""');
+
     const custom = renderHeader({ jql: JQL_MULTI, label: '非常长的跨项目自定义备注名称超过十个汉字' });
     expect(custom).toContain('非常长的跨项目自定义备注名称超过十个汉字');
   });
@@ -316,6 +324,8 @@ describe('two-row header & tab bar rendering (Tasks 1.2, 2.1, 2.3)', () => {
     expect(releasesSrc).not.toContain('正在加载版本计数');
     expect(releasesSrc).not.toContain('正在加载计数');
     expect(releasesSrc).toContain('JiraPanelLoadingOverlay');
+    expect(releasesSrc).toContain('<JiraSelect');
+    expect(releasesSrc).not.toMatch(/<select\b/);
     expect(releasesSrc).not.toContain('aria-label="刷新版本"');
     expect(releasesSrc).not.toContain('来自 JQL 项目');
     expect(releasesSrc).toContain('jira_releaseSubHeader');
@@ -428,7 +438,7 @@ describe('releases tab multi-project & no-project adaptation (Task 3.1)', () => 
     expect(resolveSelectedReleaseProject('EAP', [])).toBeUndefined();
   });
 
-  it('renders target-project <select> on the filter bar in multiple state only', () => {
+  it('renders custom JiraSelect target-project picker on the filter bar in multiple state only', () => {
     const multi = renderToStaticMarkup(
       createElement(ReleasesTab, {
         queryCtx: makeQueryCtx({ binding: { jql: JQL_MULTI } }),
@@ -436,10 +446,10 @@ describe('releases tab multi-project & no-project adaptation (Task 3.1)', () => 
     );
     expect(multi).toContain('data-dsh-jira-panel-release-filters=""');
     expect(multi).toContain('data-dsh-jira-panel-release-project-select=""');
+    expect(multi).toContain('role="combobox"');
     expect(multi).toContain('aria-label="切换发布版本项目"');
-    expect(multi).toContain('<option value="EAP" selected="">EAP</option>');
-    expect(multi).toContain('<option value="OPS">OPS</option>');
-    expect(multi).toContain('<option value="QA">QA</option>');
+    expect(multi).toContain('>EAP<');
+    expect(multi).not.toContain('<select');
     expect(multi).not.toContain('data-dsh-jira-panel-no-project=""');
 
     const single = renderToStaticMarkup(

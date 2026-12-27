@@ -2538,22 +2538,10 @@ body[data-ds-dark-theme] {
   flex: none;
 }
 
-.jira_releaseProjectSelect {
-  padding: 3px 6px;
+.jira_selectTrigger.jira_releaseProjectSelect {
   font-family: var(--jira-font-mono);
-  font-size: 11.5px;
-  line-height: 1.35;
   color: var(--jira-text);
-  background: var(--jira-bg-field);
-  border: 1px solid var(--jira-border-strong);
-  border-radius: var(--jira-radius-s);
-  cursor: pointer;
-}
-
-.jira_releaseProjectSelect:focus {
-  outline: none;
-  border-color: var(--jira-accent);
-  box-shadow: 0 0 0 2px var(--jira-accent-soft);
+  border-color: var(--jira-border-strong);
 }
 
 .jira_releaseStatusPills {

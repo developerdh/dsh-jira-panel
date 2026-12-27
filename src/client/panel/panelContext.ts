@@ -63,14 +63,16 @@ export function formatContextKeyTooltip(
 }
 
 /**
- * Display name priority: customLabel > parsed project name > default placeholder
- * (`多项目` for multiple, `全部项目` for none).
+ * Display name priority: unbound -> `未绑定`; otherwise customLabel > parsed project name >
+ * default placeholder (`多项目` for multiple, `全部项目` for bound JQL without project filter).
  */
 export function resolveContextDisplayName(
   mode: PanelContextMode,
   projects: readonly PanelContextProject[],
   customLabel?: string,
+  hasBinding = true,
 ): string {
+  if (!hasBinding) return '未绑定';
   const trimmed = customLabel?.trim();
   if (trimmed) return trimmed;
   if (mode === 'single') return projects[0]?.name ?? projects[0]?.key ?? '';
@@ -91,7 +93,7 @@ export function resolvePanelContext(
 
   return {
     mode,
-    displayName: resolveContextDisplayName(mode, projects, customLabel),
+    displayName: resolveContextDisplayName(mode, projects, customLabel, binding !== null),
     ...(customLabel ? { customLabel } : {}),
     jql,
     isJql,

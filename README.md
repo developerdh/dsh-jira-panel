@@ -32,7 +32,7 @@
 
 前置要求：
 - Node.js ≥ 22.0.0、pnpm ≥ 10.0.0（仅本地构建时需要）
-- DeepSeek Harness（dsh）`^0.2.0-rc.2` 或 `^0.3.0-rc.1`（web profile）
+- DeepSeek Harness（dsh）`^0.2.0-rc.2 || ^0.3.0-rc.1 || ^0.4.0-rc.1`（web profile）
 - Jira Data Center（已针对 v8.21.0 REST API v2 验证）及具备对应项目权限的 Personal Access Token（PAT）
 
 ```sh
@@ -101,7 +101,7 @@ pnpm test             # vitest 单测
 
 | 插件版本 | dsh 版本 | `@jira-bridge/core` | 说明 |
 |---|---|---|---|
-| 0.1.1 | `^0.2.0-rc.2` 或 `^0.3.0-rc.1` | `0.1.1` | 新增发布版本与活动日志页签、修复版本徽章、17 个核心工具与 18 条路由 |
+| 0.1.1 | `^0.2.0-rc.2 \|\| ^0.3.0-rc.1 \|\| ^0.4.0-rc.1` | `0.1.1` | 新增发布版本与活动日志页签、修复版本徽章、17 个核心工具与 18 条路由，并兼容 DSH 0.4.x 多目录工作区 |
 | 0.1.0 | `^0.2.0-rc.2` 或 `^0.3.0-rc.1` | `0.1.0` | 首个公开版本，支持 Jira Data Center v8.21 REST API v2 |
 
 ## 商标声明

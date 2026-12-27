@@ -5,7 +5,7 @@
 ## 环境前置
 
 - Node.js 与包管理器：Node >= 22、pnpm >= 10；具体以 `package.json` 的 `engines` 与 `packageManager` 为准。
-- dsh web profile：需支持右侧栏 keyed 槽、全局侧栏入口、设置页分区与插件管理页配置槽位（兼容 `^0.2.0-rc.2 || ^0.3.0-rc.1`，已核实的宿主槽位与 API 事实见 `docs/reference-facts.md`）。
+- dsh web profile：需支持右侧栏 keyed 槽、全局侧栏入口、设置页分区与插件管理页配置槽位（兼容 `^0.2.0-rc.2 || ^0.3.0-rc.1 || ^0.4.0-rc.1`，由 `engines.dsh` 与最小 `peerDependencies` 共同声明；已核实的宿主槽位与 API 事实见 `docs/reference-facts.md`）。
 - Jira 验证环境：Jira Data Center v8.21.0 实例及具备相应项目权限的 PAT（Bearer 认证）；无实例时仅做界面与契约级验证。
 - 宿主插件隔离：与其它已装 dsh 插件的插件 ID、槽位 key、样式前缀与快捷键保持隔离（C-11）。
 

@@ -1,6 +1,6 @@
 # DSH 宿主实测事实基线
 
-本文件记录 `dsh-jira-panel` 针对 DSH `^0.2.0-rc.2 || ^0.3.0-rc.1` 核验的宿主 API 签名、槽位约定、刷新机制与构建产物规范。行为契约以 `openspec/` 与随 `@jira-bridge/core` 发布的规范文件为准。
+本文件记录 `dsh-jira-panel` 针对 DSH `^0.2.0-rc.2 || ^0.3.0-rc.1 || ^0.4.0-rc.1` 核验的宿主 API 签名、槽位约定、刷新机制与构建产物规范。行为契约以 `openspec/` 与随 `@jira-bridge/core` 发布的规范文件为准。
 
 ---
 
@@ -19,7 +19,7 @@
         id: 'panel',
         order: 45, // 官方卡片占 10/20/30，dsh-jenkins-panel 占 40
         title: () => 'Jira 面板',
-        description: () => '查看当前工作区绑定项目的 Jira Issue',
+        description: () => '查看当前工作区绑定的 Jira Issue、发布版本与活动日志',
         commandId: 'jira.panel',
         icon: JiraGuideIcon,
       },
@@ -82,7 +82,7 @@
 
 ## 3. 凭据、会话、工作区、配置与路由 API 签名
 
-- **Host `inject` 服务键**：`['tools', 'credentials', 'webServer', 'sessions', 'workspaceRegistry', 'agents']`。
+- **Host `inject` 服务键**：`['tools', 'credentials', 'webServer', 'sessions', 'workspaceRegistry']`（不声明 `@deepseek-ai/dsh-llm`，也不注入未使用的 `agents` 服务，保持最小必需依赖面）。
   - HTTP 路由服务键实测为 **`webServer`**（非 `http`）。
   - `configEditor` 不进 `inject`，采用宽松读取；缺席时降级至 `$DSH_HOME/dsh-jira-panel/settings.json`（原子 `.tmp` + `rename`）。
 - **Host HTTP 路由**：
@@ -100,11 +100,12 @@
   - 同样必须经 `ctx.effect` 托管 disposer，否则重载会抛 `duplicate prefix route "/jira/api"`。
 - **Host 凭据**：`credentialRef(ref)`（`@deepseek-ai/dsh-credentials`）；ref 名按 `JIRA_TOKEN_<NAME>` 派生（连接名大写、`-` → `_`）；读明文用 `await ctx.credentials.resolve(credentialRef(ref))`（取 `.value`），判状态用 `await ctx.credentials.describe(credentialRef(ref))`（返回 `{ configured, source?, writable }`）。
 - **Client 凭据**：`ctx.remote.credentials.{ describe(refs), set(ref, value), unset(ref) }`，返回 `RemoteResult<T>`（`{ ok, value?, error? }`）。
+  - **延后迁移备忘（Cordis 分隔符）**：客户端 `inject` 当前保留 `'remote.credentials'`（`.` 分隔符）以兼容 DSH `0.2.x` / `0.3.x`（DSH `0.4.0-rc.1` 保持对 `.` 历史写法的兼容）；待后续版本放弃 `0.2.x` / `0.3.x` 兼容时，统一迁移至 Cordis `:` 分隔符写法（`'remote:credentials'`）。
 - **Client 当前会话源**：DSH 0.2 起 `ctx.sessions.list.current` 已删除；官方唯一当前会话出口为 **`ctx.sidebarRight.mounted`**（`ObservableSnapshot<string | undefined>`，React 通过 `useSyncExternalStore` 订阅），并配合根级 `trackCurrentSession` 记忆最近有效会话 id，在 `main` 启动器短暂激活时兜底回退。
-- **Host 工作区两级解析**：
-  1. 路径归属：`const session = ctx.sessions.get(sessionId); const cwd = session?.cwd ?? session?.header?.cwd` → `await ctx.workspaceRegistry.resolveByPath(cwd)` → `{ id }`；
-  2. 会话索引兜底：遍历 `ctx.workspaceRegistry.list()` 查找 `ws.sessionIds?.includes(sessionId)`（基于持久会话头投影，不依赖会话已在内存加载）；
-  3. 工作区显示名：`ctx.workspaceRegistry.get(workspaceId)?.title`。
+- **Host 工作区两级解析（适配 DSH 0.4+ 多目录工作区与 0.2/0.3 旧版）**：
+  1. 会话归属索引（优先）：遍历 `ctx.workspaceRegistry.list()` 查找 `ws.sessionIds?.includes(sessionId)`（基于持久会话头投影，不依赖会话已在内存加载；在 0.4+ 多目录或共享目录场景下精确定位会话归属工作区，不被目录顺序首项误匹配）；
+  2. 路径归属（兜底）：当 `sessionIds` 未命中或 `list()` 不可用时，读取 `const session = ctx.sessions.get(sessionId); const cwd = session?.cwd ?? session?.header?.cwd` → `await ctx.workspaceRegistry.resolveByPath(cwd)` → `{ id }`；两者均失败返回 `undefined`（无工作区调用绑定工具返回 `validation` 且不写入）；
+  3. 工作区显示名回退链：优先 `title`，其次 `name`；两者均缺失时，0.2/0.3 单目录旧版取 `path` 末段目录名，0.4+ 多目录工作区经 `ctx.workspaceRegistry.environments?.mainDirectory?.(defaultEnvironmentId)`（全链路可选链与 `try/catch` 防御）取默认环境主目录末段名；仍为空时回退 `workspaceId`。
 
 ---
 
@@ -146,7 +147,7 @@
   ```
 - **包元数据（`package.json` & `.npmrc`）**：
   - `"type": "module"`、`"main": "lib/index.js"`、`"exports": { ".": "./lib/index.js", "./client": "./lib/client.js", "./package.json": "./package.json" }`；
-  - `peerDependencies` 兼容 DSH `^0.2.0-rc.2 || ^0.3.0-rc.1` 与 React `^18.0.0 || ^19.0.0`；
+  - `engines.dsh` 与 6 个必需 `@deepseek-ai/dsh-*` `peerDependencies`（不含未使用的 `@deepseek-ai/dsh-llm`）统一兼容 DSH `^0.2.0-rc.2 || ^0.3.0-rc.1 || ^0.4.0-rc.1`，React 兼容 `^18.0.0 || ^19.0.0`；
   - `dependencies` 精确依赖 `@jira-bridge/core` `0.1.1` 与 `@deepseek-ai/schemastery`；
   - `dsh.bundle.patch: "./cordis.patch.yml"`，`dsh.client: { platform: "web", inject: [...], external: ["react", "react-dom", "react/jsx-runtime", "react-dom/client"] }`；
   - `.npmrc` 配置 `auto-install-peers=true`；Client 侧宿主类型按公开 `.d.ts` 最小面本地镜像（避免拉起完整宿主依赖图）。

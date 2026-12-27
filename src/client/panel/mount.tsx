@@ -15,7 +15,7 @@ export const GUIDE_ENTRY = {
   id: 'panel',
   order: 45,
   title: () => 'Jira 面板',
-  description: () => '查看当前工作区绑定项目的 Jira Issue',
+  description: () => '查看当前工作区绑定的 Jira Issue、发布版本与活动日志',
   commandId: JIRA_PANEL_COMMAND,
   icon: JiraGuideIcon,
 } as const;

@@ -499,22 +499,19 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
       >
         <div className="jira_releaseFilterBar" data-dsh-jira-panel-release-filters="">
           {resolution.kind === 'multi-jql' && (
-            <label className="jira_releaseProjectPicker">
+            <div className="jira_releaseProjectPicker">
               <span className="jira_muted">目标项目</span>
-              <select
-                className="jira_releaseProjectSelect"
-                aria-label="切换发布版本项目"
+              <JiraSelect
+                ariaLabel="切换发布版本项目"
                 value={activeProjectKey ?? ''}
-                data-dsh-jira-panel-release-project-select=""
-                onChange={(e) => setSelectedProject(e.target.value)}
-              >
-                {resolution.projects.map((key) => (
-                  <option key={key} value={key}>
-                    {key}
-                  </option>
-                ))}
-              </select>
-            </label>
+                options={resolution.projects.map((key) => ({ value: key, label: key }))}
+                compact
+                placement="bottom"
+                className="jira_releaseProjectSelect"
+                dataAttr="data-dsh-jira-panel-release-project-select"
+                onChange={(val) => setSelectedProject(val)}
+              />
+            </div>
           )}
 
           <div className="jira_releaseStatusPills" role="tablist" aria-label="版本状态筛选">

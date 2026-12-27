@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### 变更
+
+- 声明 `engines.dsh` 与 6 个必需 `@deepseek-ai/dsh-*` `peerDependencies` 范围为 `^0.2.0-rc.2 || ^0.3.0-rc.1 || ^0.4.0-rc.1`，适配 DSH `0.4.x` 并移除未使用的 `@deepseek-ai/dsh-llm` 依赖声明与宿主 `'agents'` 服务注入。
+- 调整工作区解析顺序为会话归属索引（`sessionIds`）优先、会话目录（`cwd`）兜底，并支持 DSH 0.4+ 多目录工作区按 `title` / `name` / `environments.mainDirectory` 主目录末段名解析显示名。
+
 ## [0.1.1] - 2026-12-27
 
 ### 新增

@@ -404,17 +404,21 @@ describe('client race protection, write watcher, slots & boundary checks (Tasks 
       src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     const root = resolve(process.cwd(), 'src/client');
     const issuesSrc = stripComments(readFileSync(resolve(root, 'panel/issuesTab.tsx'), 'utf8'));
+    const issueListSrc = stripComments(readFileSync(resolve(root, 'panel/issueListView.tsx'), 'utf8'));
+    const releasesSrc = stripComments(readFileSync(resolve(root, 'panel/releasesTab.tsx'), 'utf8'));
+    const activitySrc = stripComments(readFileSync(resolve(root, 'panel/activityTab.tsx'), 'utf8'));
+    const headerSrc = stripComments(readFileSync(resolve(root, 'panel/panelHeader.tsx'), 'utf8'));
     const formSrc = stripComments(readFileSync(resolve(root, 'panel/inlineBindingForm.tsx'), 'utf8'));
     const detailSrc = stripComments(readFileSync(resolve(root, 'panel/issueDetailView.tsx'), 'utf8'));
     const hostSrc = stripComments(readFileSync(resolve(root, 'panel/panelHost.tsx'), 'utf8'));
     const settingsSrc = stripComments(readFileSync(resolve(root, 'settingsCard.tsx'), 'utf8'));
 
     const nativeTitleAttrRe = /<(?:button|a|span|div|input|label)\b[^>]*\btitle=/;
-    expect(issuesSrc).not.toMatch(/<select\b/);
-    expect(formSrc).not.toMatch(/<datalist\b/);
-    expect(issuesSrc).not.toMatch(nativeTitleAttrRe);
-    expect(detailSrc).not.toMatch(nativeTitleAttrRe);
-    expect(hostSrc).not.toMatch(nativeTitleAttrRe);
+    for (const src of [issuesSrc, issueListSrc, releasesSrc, activitySrc, headerSrc, formSrc, detailSrc, hostSrc]) {
+      expect(src).not.toMatch(/<select\b/);
+      expect(src).not.toMatch(/<datalist\b/);
+      expect(src).not.toMatch(nativeTitleAttrRe);
+    }
     expect(settingsSrc).toContain('更多配置');
     expect(settingsSrc).not.toContain('面板展示');
     expect(settingsSrc).not.toContain('更新配置');

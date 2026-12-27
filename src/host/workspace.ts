@@ -9,18 +9,32 @@ export interface SessionsLike {
   get(id: never): SessionRecordLike | undefined;
 }
 
+export interface WorkspaceRecordLike {
+  id?: string;
+  title?: string;
+  name?: string;
+  path?: string;
+  defaultEnvironmentId?: string;
+}
+
+export interface WorkspaceEnvironmentsLike {
+  mainDirectory?(envId: string): string | undefined;
+}
+
 export interface WorkspaceEntryLike {
   id: string;
   title?: string;
   name?: string;
   path?: string;
+  defaultEnvironmentId?: string;
   sessionIds?: readonly string[];
 }
 
 export interface WorkspaceRegistryLike {
   resolveByPath(path: string): Promise<{ id: string } | undefined>;
   list?(): Iterable<WorkspaceEntryLike> | Promise<Iterable<WorkspaceEntryLike>>;
-  get?(id: string): { id?: string; title?: string; name?: string; path?: string } | undefined;
+  get?(id: string): WorkspaceRecordLike | undefined;
+  environments?: WorkspaceEnvironmentsLike;
 }
 
 export interface ResolvedWorkspace {
@@ -28,8 +42,18 @@ export interface ResolvedWorkspace {
   name: string;
 }
 
+function extractDirectoryBasename(dirPath: string | undefined): string {
+  if (typeof dirPath !== 'string' || !dirPath.trim()) return '';
+  const segments = dirPath
+    .trim()
+    .split(/[\\/]+/)
+    .filter((s) => s.length > 0);
+  return segments.length > 0 ? segments[segments.length - 1]! : '';
+}
+
 function extractWorkspaceDisplayName(
-  entry: { id?: string; title?: string; name?: string; path?: string } | undefined,
+  entry: WorkspaceRecordLike | undefined,
+  workspaceRegistry?: WorkspaceRegistryLike,
 ): string {
   if (!entry) return '';
   if (typeof entry.title === 'string' && entry.title.trim()) {
@@ -38,13 +62,21 @@ function extractWorkspaceDisplayName(
   if (typeof entry.name === 'string' && entry.name.trim()) {
     return entry.name.trim();
   }
-  if (typeof entry.path === 'string' && entry.path.trim()) {
-    const segments = entry.path
-      .trim()
-      .split(/[\\/]+/)
-      .filter((s) => s.length > 0);
-    if (segments.length > 0) {
-      return segments[segments.length - 1]!;
+  const pathBase = extractDirectoryBasename(entry.path);
+  if (pathBase) {
+    return pathBase;
+  }
+  if (typeof entry.defaultEnvironmentId === 'string' && entry.defaultEnvironmentId.trim()) {
+    try {
+      const mainDir = workspaceRegistry?.environments?.mainDirectory?.(
+        entry.defaultEnvironmentId.trim(),
+      );
+      const mainBase = extractDirectoryBasename(mainDir);
+      if (mainBase) {
+        return mainBase;
+      }
+    } catch {
+      // Defensive fallback: ignore unavailable or throwing environments.mainDirectory
     }
   }
   return '';
@@ -94,31 +126,33 @@ export async function resolveWorkspaceForSession(
   if (!id || !deps.workspaceRegistry) return undefined;
 
   let workspaceId: string | undefined;
+  let matchedEntry: WorkspaceEntryLike | undefined;
 
-  // Level 1: session cwd -> workspaceRegistry.resolveByPath(cwd)
+  // Level 1: workspaceRegistry.list() sessionIds ownership index (primary for DSH 0.4+ multi-dir workspaces)
   try {
-    const session = deps.sessions?.get(id as never);
-    const cwd = session?.cwd ?? session?.header?.cwd;
-    if (typeof cwd === 'string' && cwd.length > 0) {
-      const ws = await deps.workspaceRegistry.resolveByPath(cwd);
-      if (ws?.id) workspaceId = ws.id;
+    const list = (await deps.workspaceRegistry.list?.()) ?? [];
+    for (const ws of list) {
+      if (ws?.sessionIds?.includes(id) && ws.id) {
+        workspaceId = ws.id;
+        matchedEntry = ws;
+        break;
+      }
     }
   } catch {
     // Fall through to level 2
   }
 
-  // Level 2: fallback via workspaceRegistry.list() sessionIds index
+  // Level 2: fallback via session cwd -> workspaceRegistry.resolveByPath(cwd)
   if (!workspaceId) {
     try {
-      const list = (await deps.workspaceRegistry.list?.()) ?? [];
-      for (const ws of list) {
-        if (ws.sessionIds?.includes(id) && ws.id) {
-          workspaceId = ws.id;
-          break;
-        }
+      const session = deps.sessions?.get(id as never);
+      const cwd = session?.cwd ?? session?.header?.cwd;
+      if (typeof cwd === 'string' && cwd.length > 0) {
+        const ws = await deps.workspaceRegistry.resolveByPath(cwd);
+        if (ws?.id) workspaceId = ws.id;
       }
     } catch {
-      return undefined;
+      // Leave workspaceId undefined
     }
   }
 
@@ -126,10 +160,15 @@ export async function resolveWorkspaceForSession(
 
   let title = workspaceId;
   try {
-    const resolved = extractWorkspaceDisplayName(deps.workspaceRegistry.get?.(workspaceId));
+    const resolved =
+      extractWorkspaceDisplayName(
+        deps.workspaceRegistry.get?.(workspaceId),
+        deps.workspaceRegistry,
+      ) || extractWorkspaceDisplayName(matchedEntry, deps.workspaceRegistry);
     if (resolved) title = resolved;
   } catch {
-    // Keep workspaceId as fallback display name
+    const fallback = extractWorkspaceDisplayName(matchedEntry, deps.workspaceRegistry);
+    if (fallback) title = fallback;
   }
 
   return { id: workspaceId, name: title };
@@ -154,7 +193,7 @@ export function resolveWorkspaceNameMap(
       const entries = workspaceRegistry.list?.();
       if (entries && typeof (entries as Iterable<WorkspaceEntryLike>)[Symbol.iterator] === 'function') {
         for (const entry of entries as Iterable<WorkspaceEntryLike>) {
-          const title = extractWorkspaceDisplayName(entry);
+          const title = extractWorkspaceDisplayName(entry, workspaceRegistry);
           if (entry.id && title) {
             listMap.set(entry.id, title);
           }
@@ -170,7 +209,7 @@ export function resolveWorkspaceNameMap(
     if (!id) continue;
     let title = '';
     try {
-      title = extractWorkspaceDisplayName(workspaceRegistry.get?.(id));
+      title = extractWorkspaceDisplayName(workspaceRegistry.get?.(id), workspaceRegistry);
     } catch {
       // Fall through to list()
     }
@@ -203,10 +242,13 @@ export async function listAvailableWorkspaces(
       for (const entry of raw) {
         const id = typeof entry?.id === 'string' ? entry.id.trim() : '';
         if (!id) continue;
-        let displayName = extractWorkspaceDisplayName(entry);
+        let displayName = extractWorkspaceDisplayName(entry, workspaceRegistry);
         if (!displayName) {
           try {
-            displayName = extractWorkspaceDisplayName(workspaceRegistry.get?.(id));
+            displayName = extractWorkspaceDisplayName(
+              workspaceRegistry.get?.(id),
+              workspaceRegistry,
+            );
           } catch {
             // Keep id as fallback
           }
@@ -225,7 +267,7 @@ export async function listAvailableWorkspaces(
       try {
         const rec = workspaceRegistry.get?.(id);
         if (rec) {
-          byId.set(id, extractWorkspaceDisplayName(rec) || id);
+          byId.set(id, extractWorkspaceDisplayName(rec, workspaceRegistry) || id);
         }
       } catch {
         // Ignore unavailable get()

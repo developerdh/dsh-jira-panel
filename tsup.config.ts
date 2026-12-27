@@ -8,7 +8,6 @@ const peerExternal = [
   '@deepseek-ai/dsh-client-ui-slots',
   '@deepseek-ai/dsh-credentials',
   '@deepseek-ai/dsh-host-webserver',
-  '@deepseek-ai/dsh-llm',
   '@deepseek-ai/dsh-session',
   '@deepseek-ai/dsh-tools',
   '@deepseek-ai/dsh-util-values',
