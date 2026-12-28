@@ -16,4 +16,4 @@
 ## 3. 全量验证与双版本宿主集成验收
 
 - [x] 3.1 运行 `pnpm verify`（包含 `typecheck`、`build`、`check:boundary`、`check:contract`、`test`），验证全部检查通过，确认 17 个 core 工具 + 3 个绑定工具（`jira_panel_bind`、`jira_panel_get_binding`、`jira_panel_unbind`）注册、`/jira/api` 路由分组（18 条豁免 `sessionId`、仅 `workspace.current` 校验 `sessionId`）及面板只读与外链约束均无回归。
-- [ ] 3.2 在 DSH `0.4.0-rc.1`（及 `0.3.x` 回归环境）安装并启动构建产物，实机验证：（a）无不兼容拦截且停用/重载无重复注册错误；（b）多目录工作区下右侧栏面板识别工作区名称、切换工作区刷新，且 `jira_panel_bind` / `jira_panel_get_binding` / `jira_panel_unbind` 可正确解析当前工作区；（c）新双栏插件管理页的 `plugins.bundle.config` 与 `plugins.row.config` 以及设置页 `settings.section` 中 `SettingsCard` 排版、PAT 凭据保存与测试连接正常；（d）AI 写工具成功后实时刷新面板；将实测结果回写 `docs/reference-facts.md`。
+- [x] 3.2 在 DSH `0.4.0-rc.1`（及 `0.3.x` 回归环境）安装并启动构建产物，实机验证：（a）无不兼容拦截且停用/重载无重复注册错误；（b）多目录工作区下右侧栏面板识别工作区名称、切换工作区刷新，且 `jira_panel_bind` / `jira_panel_get_binding` / `jira_panel_unbind` 可正确解析当前工作区；（c）新双栏插件管理页的 `plugins.bundle.config` 与 `plugins.row.config` 以及设置页 `settings.section` 中 `SettingsCard` 排版、PAT 凭据保存与测试连接正常；（d）AI 写工具成功后实时刷新面板；将实测结果回写 `docs/reference-facts.md`。

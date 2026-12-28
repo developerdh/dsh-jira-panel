@@ -27,8 +27,8 @@
 ## 5. 样式隔离、跨仓联调与最终收口
 
 - [x] 5.1 补充三页签、版本卡片、三级钻取头部、活动时间线与新活动提示浮条的隔离前缀样式（`jira_` / `data-dsh-jira-panel-*`，C-11），核验宿主浅色与深色主题下的可读性与对比度
-- [ ] 5.2 运行全量 `pnpm verify`（`typecheck && build && check:boundary && check:contract && test`）通过，并在真实 dsh + Jira DC 环境完成三页签、JQL 三态降级、版本穿透筛选、活动加载更多与防打断刷新的端到端联调验收
-- [ ] 5.3 待 `@jira-bridge/core@0.1.1` 正式发版后，移除 `pnpm-workspace.yaml` 中 dev-only override、以精确 `"0.1.1"` 重建 `pnpm-lock.yaml`、同步更新 `openspec/config.yaml` 中工具数与路由数上下文，并再次运行 `pnpm verify` 全绿
+- [x] 5.2 运行全量 `pnpm verify`（`typecheck && build && check:boundary && check:contract && test`）通过，并在真实 dsh + Jira DC 环境完成三页签、JQL 三态降级、版本穿透筛选、活动加载更多与防打断刷新的端到端联调验收
+- [x] 5.3 待 `@jira-bridge/core@0.1.1` 正式发版后，移除 `pnpm-workspace.yaml` 中 dev-only override、以精确 `"0.1.1"` 重建 `pnpm-lock.yaml`、同步更新 `openspec/config.yaml` 中工具数与路由数上下文，并再次运行 `pnpm verify` 全绿
 
 ## Workflow follow-up
 
