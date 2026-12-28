@@ -37,6 +37,7 @@ import {
   type ActivityBufferState,
   type ActivityFilterPill,
 } from './activityEngine.js';
+import { computeScrollButtonVisibility } from './activityScroll.js';
 import { createRequestChannel } from './requestGuard.js';
 import { resolveBindingProjectKey, type PanelQueryContext } from './tabs.js';
 import type { TabSubContext } from './tabKeepAlive.js';
@@ -77,6 +78,12 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
   const [detailComments, setDetailComments] = useState<CommentDto[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const [scrollButtons, setScrollButtons] = useState({ showTop: false, showBottom: false });
+
+  const visibleEvents = useMemo(
+    () => buffer.emittedEvents.filter((ev) => matchesActivityFilter(ev, pill, myself)),
+    [buffer.emittedEvents, pill, myself],
+  );
 
   const streamChannelRef = useRef(createRequestChannel());
   const detailChannelRef = useRef(createRequestChannel());
@@ -315,6 +322,64 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
     }
   }, [detailKey]);
 
+  const recalcScrollButtons = useCallback(() => {
+    const el = scrollRef.current;
+    const next = el
+      ? computeScrollButtonVisibility({
+          scrollTop: el.scrollTop,
+          scrollHeight: el.scrollHeight,
+          clientHeight: el.clientHeight,
+        })
+      : { showTop: false, showBottom: false };
+    setScrollButtons((prev) =>
+      prev.showTop === next.showTop && prev.showBottom === next.showBottom ? prev : next,
+    );
+  }, []);
+
+  // Recompute on item/filter changes and container/content resize (initial, load-more, split, theme)
+  useEffect(() => {
+    if (!visible || !isActive || detailKey !== null) {
+      setScrollButtons({ showTop: false, showBottom: false });
+      return;
+    }
+    let rafId = 0;
+    const schedule = () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      if (typeof requestAnimationFrame === 'function') {
+        rafId = requestAnimationFrame(() => {
+          rafId = 0;
+          recalcScrollButtons();
+        });
+      } else {
+        recalcScrollButtons();
+      }
+    };
+    schedule();
+    const el = scrollRef.current;
+    let observer: ResizeObserver | null = null;
+    if (el && typeof ResizeObserver !== 'undefined') {
+      try {
+        observer = new ResizeObserver(schedule);
+        observer.observe(el);
+        if (el.firstElementChild) observer.observe(el.firstElementChild);
+      } catch {
+        observer?.disconnect();
+        observer = null;
+      }
+    }
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      observer?.disconnect();
+    };
+  }, [visibleEvents.length, visible, isActive, detailKey, recalcScrollButtons]);
+
+  const scrollActivityTo = (top: number) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (typeof el.scrollTo === 'function') el.scrollTo({ top, behavior: 'smooth' });
+    else el.scrollTop = top;
+  };
+
   const handleOpenDetail = (event: ActivityEvent) => {
     savedScrollTopRef.current = scrollRef.current?.scrollTop ?? 0;
     setDetailKey(event.issueKey);
@@ -417,7 +482,6 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
   }
 
   const pillCounts = countActivityByFilter(buffer.emittedEvents, myself);
-  const visibleEvents = buffer.emittedEvents.filter((ev) => matchesActivityFilter(ev, pill, myself));
   const groups: Array<{ key: string; label: string; events: ActivityEvent[] }> = [];
   for (const ev of visibleEvents) {
     const key = activityDateGroupLabel(ev.timestamp);
@@ -464,6 +528,7 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
           ref={scrollRef}
           onScroll={(e) => {
             atTopRef.current = e.currentTarget.scrollTop <= 16;
+            recalcScrollButtons();
           }}
         >
           {error && (
@@ -623,6 +688,54 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
         </div>
 
         {loading && <JiraPanelLoadingOverlay label="正在加载活动…" />}
+
+        {(scrollButtons.showTop || scrollButtons.showBottom) && (
+          <div
+            className="jira_activityScrollControls"
+            data-dsh-jira-panel-activity-scroll-controls=""
+          >
+            {scrollButtons.showTop && (
+              <JiraTooltip content="回到顶部" side="bottom">
+                <button
+                  type="button"
+                  className="jira_activityScrollBtn"
+                  aria-label="回到顶部"
+                  onClick={() => scrollActivityTo(0)}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path
+                      d="M4 5h16M12 20V9M8 13l4-4 4 4"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </button>
+              </JiraTooltip>
+            )}
+            {scrollButtons.showBottom && (
+              <JiraTooltip content="跳至底部" side="bottom">
+                <button
+                  type="button"
+                  className="jira_activityScrollBtn"
+                  aria-label="跳至底部"
+                  onClick={() => scrollActivityTo(scrollRef.current?.scrollHeight ?? 0)}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path
+                      d="M12 4v11M8 11l4 4 4-4M4 19h16"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </button>
+              </JiraTooltip>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

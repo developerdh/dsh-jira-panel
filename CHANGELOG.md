@@ -8,6 +8,8 @@
 ### 新增
 
 - `IssueListView` 列表行与 `IssueDetailView` 顶部操作栏新增「添加到当前会话」星芒纯图标按钮：同步拼装脱敏后的精炼 Issue 上下文引用块（列表态基础元数据、详情态关联/描述摘要/评论与附件概要，≤ 800 字符并附 `jira_get_issue` / `jira_get_comments` 调用引导），以空行分隔追加至当前 dsh 会话输入框且不自动发送；DSH 0.4.x 经会话作用域 `inputActions` 写入，0.2/0.3 或无活跃会话时确定性降级为剪贴板。
+- 「活动日志」列表视图右下角新增竖排「回到顶部 / 跳至底部」纯图标按钮，按容器实时高度与 `120px` 阈值动态显隐，滚动、筛选切换、加载更多与 `ResizeObserver` 尺寸变化即时重算；按钮组以 `position: absolute` 挂载于列表视图层，进入只读详情或切页保活隐藏时不串页。
+- 客户端零依赖脱敏模块新增 `mockEnvironmentText`，与 `@jira-bridge/core` 对齐 `environment` 字段结构化 Mock 规则，并应用于「添加到会话」详情态引用块；面板只读详情页继续展示 Jira 原始 `environment` 文本。
 
 ### 变更
 

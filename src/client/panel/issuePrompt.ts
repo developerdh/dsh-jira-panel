@@ -2,6 +2,7 @@ import type { IssueDto, IssueFieldValueDto } from '../api.js';
 import { formatDateTime } from '../formatters.js';
 import {
   isSensitiveFieldName,
+  mockEnvironmentText,
   redactSensitiveTextWithCount,
   stripSensitiveIdentifiers,
 } from '../redact.js';
@@ -38,6 +39,14 @@ function sanitize(raw: string, counter: { count: number }): string {
 
 function truncate(raw: string, max: number): string {
   return raw.length <= max ? raw : `${raw.slice(0, max)}…`;
+}
+
+function sanitizeEnvironment(raw: string, counter: { count: number }): string {
+  const mocked = mockEnvironmentText(raw);
+  counter.count +=
+    (mocked.match(/\[REDACTED:[A-Z_]+\]/g)?.length ?? 0) +
+    (mocked.match(/\*{3}/g)?.length ?? 0);
+  return mocked;
 }
 
 function fieldValue(issue: IssueDto, id: string): unknown {
@@ -131,7 +140,10 @@ export function buildIssueChatPrompt(options: IssuePromptOptions): IssuePromptRe
     const components = namedList(fieldValue(issue, 'components'));
     if (components.length > 0) pushMeta('模块', components.join('、'));
     if (issue.labels.length > 0) pushMeta('标签', issue.labels.join('、'));
-    const environment = sanitize(truncate(cleanText(fieldValue(issue, 'environment')), ENVIRONMENT_MAX), counter);
+    const environment = sanitizeEnvironment(
+      truncate(cleanText(fieldValue(issue, 'environment')), ENVIRONMENT_MAX),
+      counter,
+    );
     if (environment) pushMeta('环境', environment);
     if (meta.length > 0) lines[1] = `- ${meta.join(' | ')}`;
 
