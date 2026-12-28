@@ -45,6 +45,7 @@ const JQL_MULTI = 'project in (EAP, OPS, QA) AND status != Done ORDER BY updated
 
 function makeQueryCtx(overrides?: Partial<PanelQueryContext>): PanelQueryContext {
   return {
+    ctx: {} as PanelQueryContext['ctx'],
     workspaceId: 'ws-1',
     workspaceName: 'Alpha',
     binding: { projectKey: 'EAP' },

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { Context as ClientContext } from '@deepseek-ai/cordis';
 import type {
   CommentDto,
   IssueDto,
@@ -22,6 +23,7 @@ import {
   isSafeHttpUrl,
   renderJiraWikiToSafeHtml,
 } from '../wikiRenderer.js';
+import { SendToChatButton } from './sendToChatButton.js';
 
 const LONG_TEXT_THRESHOLD = 300;
 const WIDE_FIELD_CHAR_THRESHOLD = 36;
@@ -176,6 +178,8 @@ function CollapsibleFieldValue(props: {
 }
 
 export interface IssueDetailViewProps {
+  ctx: ClientContext;
+  connectionName?: string;
   issue: IssueDto;
   comments: CommentDto[];
   loading: boolean;
@@ -191,7 +195,7 @@ export interface IssueDetailViewProps {
  * - Independently scrollable body with collapsible sections and compact 2-col grids
  */
 export function IssueDetailView(props: IssueDetailViewProps) {
-  const { issue, comments, loading, error, baseUrl, onBack, onRefresh } = props;
+  const { ctx, connectionName, issue, comments, loading, error, baseUrl, onBack, onRefresh } = props;
   const browseUrl = buildIssueBrowseUrl(baseUrl, issue.key);
   const attachments = issue.attachments ?? [];
   const fieldEntries = Object.values(issue.fields ?? {});
@@ -275,6 +279,14 @@ export function IssueDetailView(props: IssueDetailViewProps) {
           </div>
 
           <div className="jira_detailToolbarRight">
+            <SendToChatButton
+              ctx={ctx}
+              connectionName={connectionName}
+              issue={issue}
+              detail
+              commentCount={comments.length}
+              side="bottom"
+            />
             {browseUrl && (
               <CopyIconButton
                 text={browseUrl}

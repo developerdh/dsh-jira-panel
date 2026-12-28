@@ -1,6 +1,6 @@
 {
   "name": "dsh-jira-panel",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "DeepSeek Harness (dsh) plugin for Jira: workspace-bound read-only Jira sidebar panel, settings surfaces, AI binding tools, and @jira-bridge/core 17-tool integration.",
   "license": "MIT",
   "icon": "./assets/icon.png",

@@ -49,6 +49,7 @@ import {
 
 function makeContext(overrides?: Partial<PanelQueryContext>): PanelQueryContext {
   return {
+    ctx: {} as PanelQueryContext['ctx'],
     workspaceId: 'ws-1',
     workspaceName: 'Alpha',
     binding: { projectKey: 'EAP' },

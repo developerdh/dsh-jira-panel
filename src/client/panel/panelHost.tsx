@@ -366,6 +366,7 @@ export function PanelBody(props: PanelBodyProps) {
   }, [handleFilterToggleChange]);
 
   const queryCtxFor = (tabId: PanelTabId): PanelQueryContext => ({
+    ctx,
     workspaceId,
     workspaceName,
     sessionId,

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { Context as ClientContext } from '@deepseek-ai/cordis';
 import type { ProjectDto, WorkspaceBinding } from '../api.js';
 import { isSafeHttpUrl } from '../wikiRenderer.js';
 import { extractProjectsFromJql } from '../filterJql.js';
@@ -14,6 +15,8 @@ export interface TabFilterToggleState {
 }
 
 export interface PanelQueryContext {
+  /** DSH client context for session composer injection (no Jira write access). */
+  ctx: ClientContext;
   workspaceId: string | null;
   workspaceName: string | null;
   sessionId?: string;

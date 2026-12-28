@@ -539,6 +539,11 @@ body[data-ds-dark-theme] {
   color: var(--jira-st-ok) !important;
 }
 
+.jira_sendToChatOk,
+.jira_sendToChatOk:hover {
+  color: var(--jira-accent) !important;
+}
+
 .jira_filterToggleBtn {
   position: relative;
 }

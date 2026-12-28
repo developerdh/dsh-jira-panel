@@ -73,6 +73,33 @@ export interface SidebarRightTabInfoFace {
   readonly tab: { readonly visible: boolean };
 }
 
+/** Minimal mirror of DSH 0.4 Session input actions (see docs/reference-facts.md §7). */
+export interface DshTokenSpanLike {
+  readonly start: number;
+  readonly end: number;
+  readonly draftRev: number;
+}
+
+export interface DshInputStateLike {
+  readonly draft: string;
+  readonly phase: 'plain' | 'adjudicating' | 'claimed' | 'submitting' | 'sending';
+  readonly draftRev: number;
+}
+
+export interface DshInputActionsLike {
+  captureInsertion(): DshTokenSpanLike;
+  insertText(text: string, span: DshTokenSpanLike): boolean;
+  setDraft(text: string): void;
+  submit(): void;
+}
+
+/** Props injected into session-scope slots carrying the active Session's composer actions. */
+export interface DshComposerCaptureProps {
+  readonly sessionId?: string;
+  readonly inputActions?: DshInputActionsLike | undefined;
+  readonly useInput?: (<T>(selector: (state: DshInputStateLike) => T) => T) | undefined;
+}
+
 export type SettingsPathOpLike =
   | { readonly op: 'set'; readonly path: string[]; readonly value: unknown }
   | { readonly op: 'unset'; readonly path: string[] };

@@ -159,3 +159,25 @@
 - **主题 Token 与命名隔离**：
   - 浅色主题定义在 `:root`，深色主题覆盖在 `body[data-ds-dark-theme]`；强调色采用 DSH 品牌蓝（浅 `#4176e6` / 深 `#679efe`）；
   - 类名统一 `jira_` 前缀，属性统一 `data-dsh-jira-panel-*`（C-11）。
+
+## 7. 会话输入框写入 API 实测（DSH 0.4.0-rc.1）
+
+- **实测环境**：本机 `DeepSeek Harness` 安装版本 `0.4.0-rc.1`（`app.asar` 内 `@deepseek-ai/dsh-client-ui-conversation` 源码核验）。
+- **官方写入面**：`ctx.uiSession.provide({ hooks: ['conversation', 'input'], props: ['inputActions'], resolve })` 向所有 `scope: 'session'` 槽位组件注入 `inputActions: InputActions` 与 `useInput: SnapshotSelectorHook<InputState>`；`ctx.sidebarRight.mounted` 仍为当前会话唯一权威出口。
+- **关键签名**：
+  ```ts
+  interface InputActions {
+    captureInsertion(): TokenSpan; // { start, end, draftRev }，无选区时折叠于文档末尾（detect 坐标）
+    insertText(text: string, span: TokenSpan): boolean; // 单次可撤销纯文本插入；rev 过期或提交锁定时返回 false
+    setDraft(text: string): void; // 覆盖整段草稿并移除引用 chips（不用作追加）
+    submit(): void; // 发送消息（本变更禁止调用）
+  }
+  interface InputState {
+    draft: string; // clipboard-text 投影
+    phase: 'plain' | 'adjudicating' | 'claimed' | 'submitting' | 'sending';
+    draftRev: number;
+  }
+  ```
+- **无公开 focus 动词**：`InputActions` 不含 `focus()`，编辑器聚焦由 `DraftEditorRuntime` 内部持有；追加文本后由宿主编辑器维持/更新光标，插件不强行抢占焦点。
+- **右侧栏插件捕获路径**：`ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({ name: 'conversation.session.header.utilities', id: 'dsh-jira-panel-composer-capture' }, Capture))`。该槽位是 `kind: 'list'`、`scope: 'session'` 的会话头部工具区，捕获组件返回 `null` 不占布局，按 `sessionId` 保存 `inputActions` 与 `useInput`，随组件卸载清理。
+- **版本差异与降级**：DSH `0.2.x` / `0.3.x` 无上述 session-scope `inputActions` 契约；槽位不可用时 `ctx.slots.inject` 按既有容错返回 no-op，点击星芒按钮确定性降级为 `navigator.clipboard.writeText` 并提示用户手动粘贴。

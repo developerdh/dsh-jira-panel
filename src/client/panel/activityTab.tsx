@@ -46,6 +46,7 @@ const ACTIVITY_FETCH_OPTS = { maxIssues: 15 } as const;
 export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
   const { queryCtx } = props;
   const {
+    ctx,
     workspaceId,
     workspaceName,
     sessionId,
@@ -355,6 +356,8 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
     if (detailIssue) {
       return (
         <IssueDetailView
+          ctx={ctx}
+          connectionName={connectionName}
           issue={detailIssue}
           comments={detailComments}
           loading={detailLoading}

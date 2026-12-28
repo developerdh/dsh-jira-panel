@@ -1,6 +1,7 @@
 import './jira.module.css';
 import type { Context as ClientContext } from '@deepseek-ai/cordis';
 import { registerPanelEntry } from './entryIcon.js';
+import { attachComposerCapture } from './panel/composerBridge.js';
 import { TAB_KIND, registerPanel } from './panel/mount.js';
 import { trackCurrentSession } from './panel/session.js';
 import { registerPluginPageConfig } from './pluginPageConfig.js';
@@ -23,6 +24,7 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => registerPanel(ctx), 'dsh-jira-panel: panel register');
   ctx.effect(() => registerPanelEntry(ctx), 'dsh-jira-panel: panel entry');
   ctx.effect(() => trackCurrentSession(ctx), 'dsh-jira-panel: session tracker');
+  ctx.effect(() => attachComposerCapture(ctx), 'dsh-jira-panel: composer capture');
 
   ctx.inject(['shortcuts'], (scope) => {
     scope.effect(

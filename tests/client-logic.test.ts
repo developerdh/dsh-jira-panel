@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { checkShellBoundary } from '../scripts/check-boundary.mjs';
 import { checkCoreContractSync } from '../scripts/check-contract.mjs';
 import { createRequestChannel } from '../src/client/panel/requestGuard.js';
+import type { PanelQueryContext } from '../src/client/panel/tabs.js';
 import {
   registerWriteListener,
   stepWriteWatch,
@@ -521,6 +522,7 @@ describe('client race protection, write watcher, slots & boundary checks (Tasks 
       resolveTabExternalLink(
         { id: 'issues', label: 'Issues', render: () => null },
         {
+          ctx: {} as PanelQueryContext['ctx'],
           workspaceId: null,
           workspaceName: null,
           binding: null,

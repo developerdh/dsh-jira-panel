@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+### 新增
+
+- `IssueListView` 列表行与 `IssueDetailView` 顶部操作栏新增「添加到当前会话」星芒纯图标按钮：同步拼装脱敏后的精炼 Issue 上下文引用块（列表态基础元数据、详情态关联/描述摘要/评论与附件概要，≤ 800 字符并附 `jira_get_issue` / `jira_get_comments` 调用引导），以空行分隔追加至当前 dsh 会话输入框且不自动发送；DSH 0.4.x 经会话作用域 `inputActions` 写入，0.2/0.3 或无活跃会话时确定性降级为剪贴板。
+
 ### 变更
 
 - 声明 `engines.dsh` 与 6 个必需 `@deepseek-ai/dsh-*` `peerDependencies` 范围为 `^0.2.0-rc.2 || ^0.3.0-rc.1 || ^0.4.0-rc.1`，适配 DSH `0.4.x` 并移除未使用的 `@deepseek-ai/dsh-llm` 依赖声明与宿主 `'agents'` 服务注入。

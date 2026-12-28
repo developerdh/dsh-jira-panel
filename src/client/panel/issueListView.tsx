@@ -40,6 +40,7 @@ import {
 } from '../ui/primitives.js';
 import { buildIssueBrowseUrl, IssueDetailView } from './issueDetailView.js';
 import { createRequestChannel } from './requestGuard.js';
+import { SendToChatButton } from './sendToChatButton.js';
 import type { PanelQueryContext } from './tabs.js';
 
 export const PAGE_SIZE_OPTIONS = [10, 20, 30, 50, 100] as const;
@@ -121,6 +122,7 @@ export function IssueListView(props: IssueListViewProps) {
   } = props;
 
   const {
+    ctx,
     workspaceId,
     sessionId,
     binding,
@@ -620,6 +622,8 @@ export function IssueListView(props: IssueListViewProps) {
     if (detailIssue) {
       return (
         <IssueDetailView
+          ctx={ctx}
+          connectionName={connectionName}
           issue={detailIssue}
           comments={detailComments}
           loading={detailLoading}
@@ -898,6 +902,13 @@ export function IssueListView(props: IssueListViewProps) {
                         <span className="jira_issueSummary">{issue.summary}</span>
                       </JiraTooltip>
                       <div className="jira_rowQuickActions">
+                        <SendToChatButton
+                          ctx={ctx}
+                          issue={issue}
+                          connectionName={connectionName}
+                          size="sm"
+                          side="top"
+                        />
                         <CopyIconButton
                           text={issue.key}
                           label="复制编号"
