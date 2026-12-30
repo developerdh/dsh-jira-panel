@@ -5,13 +5,19 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Verify and pack only (skip npm publish)'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
 
 jobs:
   release:
-    name: Verify & Create GitHub Release
+    name: Verify, Publish npm & Create GitHub Release
     runs-on: ubuntu-latest
 
     steps:
@@ -26,16 +32,22 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+          registry-url: 'https://registry.npmjs.org'
 
       - name: Verify tag matches package.json version
-        if: startsWith(github.ref, 'refs/tags/v')
+        id: meta
         run: |
-          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          PKG_NAME="$(node -p "require('./package.json').name")"
           PKG_VERSION="$(node -p "require('./package.json').version")"
-          echo "Tag: $TAG_VERSION | package.json: $PKG_VERSION"
-          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
-            echo "Error: Tag version ($TAG_VERSION) does not match package.json version ($PKG_VERSION)."
-            exit 1
+          echo "pkg_name=$PKG_NAME" >> "$GITHUB_OUTPUT"
+          echo "pkg_version=$PKG_VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            echo "Tag: $TAG_VERSION | package.json: $PKG_VERSION"
+            if [[ "$TAG_VERSION" != "$PKG_VERSION" ]]; then
+              echo "Error: Tag version ($TAG_VERSION) does not match package.json version ($PKG_VERSION)."
+              exit 1
+            fi
           fi
 
       - name: Extract release notes from CHANGELOG.md
@@ -78,6 +90,23 @@ jobs:
           mkdir -p release-artifacts
           pnpm pack --pack-destination ./release-artifacts
           ls -lh release-artifacts
+
+      - name: Publish to npm
+        if: inputs.dry_run != true
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          PKG_NAME: ${{ steps.meta.outputs.pkg_name }}
+          PKG_VERSION: ${{ steps.meta.outputs.pkg_version }}
+        run: |
+          if npm view "${PKG_NAME}@${PKG_VERSION}" version --registry https://registry.npmjs.org/ >/dev/null 2>&1; then
+            echo "${PKG_NAME}@${PKG_VERSION} is already published on npm; skipping."
+            exit 0
+          fi
+          if [[ -z "${NODE_AUTH_TOKEN}" ]]; then
+            echo "Error: NPM_TOKEN secret is not configured."
+            exit 1
+          fi
+          pnpm publish --access public --no-git-checks
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
