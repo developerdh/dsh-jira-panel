@@ -195,8 +195,8 @@ importers:
         specifier: 3.18.4
         version: 3.18.4
       '@jira-bridge/core':
-        specifier: 0.1.1
-        version: 0.1.1
+        specifier: 0.1.2
+        version: 0.1.2
       react:
         specifier: ^18.0.0 || ^19.0.0
         version: 19.3.1
@@ -689,8 +689,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@jira-bridge/core@0.1.1':
-    resolution: {integrity: sha512-Zi8V17wr/iUP2LeFJJ6II3CgwgSH1Wk6Lyrc5Zb0FfHHnMnrAjNet6Vs15Voo6MNXkm5qtif6u4nCRQQmn8xFQ==}
+  '@jira-bridge/core@0.1.2':
+    resolution: {integrity: sha512-BtWInVwQjMNVH7m3zNZ7xxEKugY83I0nH6QfJOkrdfuElpI7Rx9U/55v68CHonHsD7wgyWwoTN28lId/Z3NC7g==}
     engines: {node: '>=22.0.0'}
 
   '@jridgewell/gen-mapping@0.3.13':
@@ -1639,7 +1639,7 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@jira-bridge/core@0.1.1': {}
+  '@jira-bridge/core@0.1.2': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
