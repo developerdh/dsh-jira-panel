@@ -137,7 +137,7 @@ describe('worklog and timeTracking display & host wiring', () => {
       { key: 'PROJ-10', connection: 'dc' },
       depsWithWorklogs as never,
     );
-    expect(getWorklogs).toHaveBeenCalledWith('PROJ-10', { connection: 'dc' });
+    expect(getWorklogs).toHaveBeenCalledWith('PROJ-10', { connectionName: 'dc' });
     expect(res).toEqual(sampleWorklogs);
 
     // Backward-compatibility fallback when core.getWorklogs is not present

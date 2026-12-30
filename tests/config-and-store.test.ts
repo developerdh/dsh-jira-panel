@@ -11,7 +11,7 @@ describe('dsh-jira-panel config & serialized store (Tasks 3.1 ~ 3.2)', () => {
     const empty1 = validateSettingsPayload({ connections: [] });
     expect(empty1.connections).toEqual([]);
     expect(empty1.defaultConnection).toBeUndefined();
-    expect(empty1.panel).toEqual({ defaultWidth: 560, refreshIntervalMs: 15000 });
+    expect(empty1.panel).toEqual({ defaultWidth: 560, refreshIntervalMs: 15000, workspaceCacheSize: 3 });
 
     const empty2 = validateSettingsPayload({ connections: [], defaultConnection: '' });
     expect(empty2.defaultConnection).toBeUndefined();

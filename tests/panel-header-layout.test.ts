@@ -395,7 +395,7 @@ describe('top-bar binding modal save/cancel path (Task 1.3)', () => {
     expect(hostSrc).toContain('<InlineBindingForm');
     expect(hostSrc).toContain('onSaved={(next) => {');
     expect(hostSrc).toContain('setBinding(next)');
-    expect(hostSrc).toContain('setRefreshSignal((s) => s + 1)');
+    expect(hostSrc).toContain('bumpActiveRefreshSignal()');
     expect(hostSrc).toContain('onCancel={() => setBindingEditOpen(false)}');
     // C-10: InlineBindingForm writes exclusively through saveBinding -> bindings.update
     expect(stripComments(readSrc('panel/inlineBindingForm.tsx'))).toContain('saveBinding(');
@@ -436,7 +436,7 @@ describe('active-tab isolated refresh tokens & loading (Task 2.2)', () => {
     const releasesSrc = stripComments(readSrc('panel/releasesTab.tsx'));
 
     expect(hostSrc).toContain('tabRefreshSignal: refreshVersionByTab[tabId]');
-    expect(hostSrc).toContain('bumpActiveTabRefresh(prev, activeTabId)');
+    expect(hostSrc).toContain('bumpActiveTabRefresh(prev, activeTabRef.current)');
     expect(hostSrc).toContain('onLoadingChange: loadingCallbacks[tabId]');
     expect(hostSrc).toContain('refreshSignal,');
 

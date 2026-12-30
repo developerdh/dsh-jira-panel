@@ -462,7 +462,7 @@ describe('host routes, core 19 tools + 3 AI binding tools & workspace resolution
     expect(urls.some((u) => u.endsWith('/rest/api/2/version/10010/unresolvedIssueCount'))).toBe(true);
   });
 
-  it('registers and fully disposes all 20 tools on context teardown (C-04)', () => {
+  it('registers and fully disposes all 22 tools on context teardown (C-04)', () => {
     const { store, core, resolveWorkspace } = setupHost();
     const registered = new Set<string>();
     const disposers: Array<() => void> = [];
@@ -481,8 +481,8 @@ describe('host routes, core 19 tools + 3 AI binding tools & workspace resolution
       },
     };
     registerJiraTools(fakeCtx as never, { core, store, resolveWorkspace });
-    expect(registered.size).toBe(20);
-    expect(disposers).toHaveLength(20);
+    expect(registered.size).toBe(22);
+    expect(disposers).toHaveLength(22);
     expect(disposeEffect).toBeTypeOf('function');
     disposeEffect!();
     expect(registered.size).toBe(0);

@@ -550,6 +550,6 @@ describe('client race protection, write watcher, slots & boundary checks (Tasks 
 
     const contract = await checkCoreContractSync();
     expect(contract.warnings).toEqual([]);
-    expect(contract.installedVersion).toBe('0.1.1');
+    expect(contract.installedVersion).toBe('0.1.2');
   });
 });
