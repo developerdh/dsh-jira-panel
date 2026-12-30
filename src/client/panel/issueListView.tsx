@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type
 import {
   fetchComments,
   fetchIssue,
+  fetchWorklogs,
   formatClientError,
   listIssueTypes,
   listProjects,
@@ -12,6 +13,7 @@ import {
   type IssueTypeDto,
   type PageDto,
   type StatusDto,
+  type WorklogDto,
   type WorkspaceBinding,
 } from '../api.js';
 import {
@@ -92,6 +94,8 @@ export interface IssueListViewProps {
   initialFilterCollapsed?: boolean;
   showFilterToggle?: boolean;
   showRefreshButton?: boolean;
+  /** Initial filter applied on mount and workspace/binding/scope resets (defaults to all). */
+  initialFilter?: IssueListFilter;
   /** When true, lifts the filter toggle button to Row 2 TabBar (left of refresh) instead of rendering inside content. */
   liftFilterToggleToTabBar?: boolean;
   statusesProjectKey?: string;
@@ -110,6 +114,7 @@ export function IssueListView(props: IssueListViewProps) {
     queryCtx,
     scope,
     renderHeader,
+    initialFilter = DEFAULT_ISSUE_FILTER,
     initialFilterCollapsed = false,
     showFilterToggle = true,
     showRefreshButton = false,
@@ -144,7 +149,7 @@ export function IssueListView(props: IssueListViewProps) {
   const [statuses, setStatuses] = useState<StatusDto[]>([]);
   const [issueTypes, setIssueTypes] = useState<IssueTypeDto[]>([]);
   const [keywordInput, setKeywordInput] = useState('');
-  const [filter, setFilter] = useState<IssueListFilter>(DEFAULT_ISSUE_FILTER);
+  const [filter, setFilter] = useState<IssueListFilter>(initialFilter);
   const [filterCollapsed, setFilterCollapsed] = useState(initialFilterCollapsed);
 
   const [listData, setListData] = useState<PageDto<IssueDto> | null>(null);
@@ -155,6 +160,7 @@ export function IssueListView(props: IssueListViewProps) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [detailIssue, setDetailIssue] = useState<IssueDto | null>(null);
   const [detailComments, setDetailComments] = useState<CommentDto[]>([]);
+  const [detailWorklogs, setDetailWorklogs] = useState<WorklogDto[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
 
@@ -212,7 +218,7 @@ export function IssueListView(props: IssueListViewProps) {
     return () => clearTimeout(timer);
   }, [keywordInput, filter.keyword]);
 
-  // Reset pagination, filters, detail view, and editing state ONLY on workspace/session/binding/scope change
+  // Reset pagination, filters, detail view, and editing state ONLY on workspace/binding/scope change
   useEffect(() => {
     listChannelRef.current.abort();
     detailChannelRef.current.abort();
@@ -220,7 +226,7 @@ export function IssueListView(props: IssueListViewProps) {
     setDetailLoading(false);
     setPage(1);
     setKeywordInput('');
-    setFilter(DEFAULT_ISSUE_FILTER);
+    setFilter(initialFilter);
     setFilterCollapsed(initialFilterCollapsed);
     lastScrollTopRef.current = 0;
     scrollAccumRef.current = 0;
@@ -228,6 +234,7 @@ export function IssueListView(props: IssueListViewProps) {
     onDetailKeyChange?.(null);
     setDetailIssue(null);
     setDetailComments([]);
+    setDetailWorklogs([]);
     setDetailError(null);
     setListDirty(false);
     if (!workspaceId || !binding) {
@@ -235,7 +242,7 @@ export function IssueListView(props: IssueListViewProps) {
       setListError(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceId, sessionId, bindingKey, scopeKey, initialFilterCollapsed]);
+  }, [workspaceId, bindingKey, scopeKey, initialFilterCollapsed]);
 
   const filterKey = useMemo(() => JSON.stringify(filter), [filter]);
   const filterActive = useMemo(() => hasActiveFilter(filter), [filter]);
@@ -338,13 +345,15 @@ export function IssueListView(props: IssueListViewProps) {
         setDetailError(null);
       }
       try {
-        const [issue, comments] = await Promise.all([
+        const [issue, comments, worklogs] = await Promise.all([
           fetchIssue(issueKey, connectionName, signal),
           fetchComments(issueKey, connectionName, signal),
+          fetchWorklogs(issueKey, connectionName, signal).catch(() => [] as WorklogDto[]),
         ]);
         if (!detailChannelRef.current.isCurrent(seq)) return;
         setDetailIssue(issue);
         setDetailComments(comments);
+        setDetailWorklogs(worklogs);
         if (silent) setDetailError(null);
       } catch (err) {
         if (!detailChannelRef.current.isCurrent(seq)) return;
@@ -626,6 +635,7 @@ export function IssueListView(props: IssueListViewProps) {
           connectionName={connectionName}
           issue={detailIssue}
           comments={detailComments}
+          worklogs={detailWorklogs}
           loading={detailLoading}
           error={detailError}
           baseUrl={connectionBaseUrl}

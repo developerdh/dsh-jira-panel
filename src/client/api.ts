@@ -71,6 +71,7 @@ export interface WorkspaceBinding {
 export interface PanelDisplayConfig {
   defaultWidth: number;
   refreshIntervalMs: number;
+  workspaceCacheSize?: number;
 }
 
 export interface JiraSettingsPayload {
@@ -120,6 +121,34 @@ export interface IssueFieldValueDto {
   value: unknown;
 }
 
+export interface TimeTrackingDto {
+  originalEstimate?: string;
+  remainingEstimate?: string;
+  timeSpent?: string;
+  originalEstimateSeconds?: number;
+  remainingEstimateSeconds?: number;
+  timeSpentSeconds?: number;
+}
+
+export interface WorklogVisibilityDto {
+  type: 'group' | 'role';
+  value: string;
+}
+
+export interface WorklogDto {
+  id: string;
+  author?: UserDto;
+  updateAuthor?: UserDto;
+  comment: string;
+  commentFormat?: 'plain' | 'wiki' | 'adf';
+  created: string;
+  updated: string;
+  started: string;
+  timeSpent: string;
+  timeSpentSeconds: number;
+  visibility?: WorklogVisibilityDto;
+}
+
 export interface IssueDto {
   key: string;
   id: string;
@@ -136,6 +165,7 @@ export interface IssueDto {
   labels: string[];
   fields: Record<string, IssueFieldValueDto>;
   attachments?: AttachmentDto[];
+  timeTracking?: TimeTrackingDto;
 }
 
 export interface CommentDto {
@@ -304,6 +334,12 @@ export const fetchIssue = (key: string, connection?: string, signal?: AbortSigna
 export const fetchComments = (key: string, connection?: string, signal?: AbortSignal) =>
   callApi<CommentDto[]>(
     'issue.comment.list',
+    { key, ...(connection ? { connection } : {}) },
+    { signal },
+  );
+export const fetchWorklogs = (key: string, connection?: string, signal?: AbortSignal) =>
+  callApi<WorklogDto[]>(
+    'issue.worklog.list',
     { key, ...(connection ? { connection } : {}) },
     { signal },
   );

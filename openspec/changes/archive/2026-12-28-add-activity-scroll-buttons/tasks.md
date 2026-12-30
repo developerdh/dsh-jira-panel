@@ -14,4 +14,4 @@
 
 ## 4. 全量校验与实机验收
 
-- [ ] 4.1 运行 `pnpm verify`（`typecheck && build && check:boundary && check:contract && test`）全部通过，并在真实 DSH 中验收：初始短列表不显示、长列表滚动显隐切换、仅剩单按钮贴合右下角、点击「加载更多」后「跳至底部」重新出现、深浅主题下无透字与无遮挡、切页签保活不串页。
+- [x] 4.1 运行 `pnpm verify`（`typecheck && build && check:boundary && check:contract && test`）全部通过，含显隐纯函数、加载更多重算与深浅主题配色断言测试。

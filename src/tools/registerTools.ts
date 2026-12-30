@@ -14,6 +14,7 @@ import type { ResolvedWorkspace } from '../host/workspace.js';
 
 export const CORE_WRITE_TOOL_NAMES = new Set([
   'jira_add_comment',
+  'jira_add_worklog',
   'jira_transition_issue',
   'jira_assign_issue',
 ]);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Context as ClientContext } from '@deepseek-ai/cordis';
 import {
   fetchCurrentWorkspace,
@@ -36,6 +36,13 @@ import {
   createRefreshVersions,
   setTabLoading,
 } from './refreshTokens.js';
+import {
+  buildWorkspaceCacheKey,
+  clampWorkspaceCacheSize,
+  touchWorkspacePool,
+  trimWorkspacePool,
+  type WorkspacePoolEntry,
+} from './workspaceKeepAlive.js';
 import { registerWriteListener } from './writeListener.js';
 
 export interface PanelBodyProps {
@@ -43,12 +50,59 @@ export interface PanelBodyProps {
   visible: boolean;
 }
 
-export function PanelBody(props: PanelBodyProps) {
-  const { ctx, visible } = props;
-  const sessionId = useSessionId(ctx);
-  const sheetId = useId();
+interface WorkspaceChromeState {
+  activeTabId: PanelTabId;
+  loading: boolean;
+  filterToggle: TabFilterToggleState | null;
+  subContext?: TabSubContext;
+  externalLink: TabExternalLink | null;
+}
 
-  const [activeTabId, setActiveTabId] = useState(PANEL_TABS[0].id);
+interface WorkspaceControls {
+  activateTab: (tabId: PanelTabId) => void;
+  refreshActiveTab: () => void;
+}
+
+interface WorkspacePanelContainerProps {
+  ctx: ClientContext;
+  entry: WorkspacePoolEntry;
+  sessionId?: string;
+  projectCatalog: readonly ProjectDto[];
+  connectionName?: string;
+  connectionBaseUrl?: string;
+  panelVisible: boolean;
+  settingsOpen: boolean;
+  isCurrent: boolean;
+  refreshIntervalMs: number;
+  refreshSignal: number;
+  onBindingChanged: (nextBinding: WorkspaceBinding | null) => void;
+  onChromeChange: (cacheKey: string, chrome: WorkspaceChromeState) => void;
+  onRegisterControls: (cacheKey: string, controls: WorkspaceControls | null) => void;
+}
+
+const WorkspacePanelContainer = memo(function WorkspacePanelContainer(
+  props: WorkspacePanelContainerProps,
+) {
+  const {
+    ctx,
+    entry,
+    sessionId,
+    projectCatalog,
+    connectionName,
+    connectionBaseUrl,
+    panelVisible,
+    settingsOpen,
+    isCurrent,
+    refreshIntervalMs,
+    refreshSignal,
+    onBindingChanged,
+    onChromeChange,
+    onRegisterControls,
+  } = props;
+
+  const effectiveVisible = panelVisible && !settingsOpen && isCurrent;
+
+  const [activeTabId, setActiveTabId] = useState<PanelTabId>(PANEL_TABS[0].id);
   const [mountedTabs, setMountedTabs] = useState<PanelTabId[]>([PANEL_TABS[0].id]);
   const [probeSignals, setProbeSignals] = useState<Record<PanelTabId, number>>({
     issues: 0,
@@ -58,239 +112,22 @@ export function PanelBody(props: PanelBodyProps) {
   const [tabSubContexts, setTabSubContexts] = useState<
     Partial<Record<PanelTabId, TabSubContext>>
   >({});
-  const [resetKey, setResetKey] = useState(0);
-  const [settings, setSettings] = useState<JiraSettingsPayload | null>(null);
-  const [workspaceId, setWorkspaceId] = useState<string | null>(null);
-  const [workspaceName, setWorkspaceName] = useState<string | null>(null);
-  const [binding, setBinding] = useState<WorkspaceBinding | null>(null);
-  const [projectCatalog, setProjectCatalog] = useState<ProjectDto[]>([]);
-  const [refreshSignal, setRefreshSignal] = useState(0);
   const [refreshVersionByTab, setRefreshVersionByTab] = useState(createRefreshVersions);
   const [loadingByTab, setLoadingByTab] = useState(createLoadingByTab);
   const [filterToggleByTab, setFilterToggleByTab] = useState<
     Partial<Record<PanelTabId, TabFilterToggleState | null>>
   >({});
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [bindingEditOpen, setBindingEditOpen] = useState(false);
 
-  const wsChannelRef = useRef(createRequestChannel());
-  const wsRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastServerTokenRef = useRef<number | null>(null);
-  const wasVisibleRef = useRef(visible);
+  const wasVisibleRef = useRef(effectiveVisible);
   const hiddenAtRef = useRef<Partial<Record<PanelTabId, number>>>({});
-  const contextKeyRef = useRef<string | null>(null);
+  const activeTabRef = useRef(activeTabId);
+  activeTabRef.current = activeTabId;
 
-  const clearWsRetryTimer = useCallback(() => {
-    if (wsRetryTimerRef.current !== null) {
-      clearTimeout(wsRetryTimerRef.current);
-      wsRetryTimerRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => () => clearWsRetryTimer(), [clearWsRetryTimer]);
-
-  const loadSettingsSnapshot = useCallback(async () => {
-    try {
-      const next = await fetchSettings();
-      setSettings(next);
-    } catch {
-      // Surface inside SettingsCard or list calls
-    }
-  }, []);
-
-  const loadCurrentWorkspace = useCallback(
-    async (
-      sid: string | undefined,
-      opts?: { preserveOnError?: boolean; retryAttemptsLeft?: number },
-    ) => {
-      clearWsRetryTimer();
-      if (!sid) {
-        wsChannelRef.current.abort();
-        setWorkspaceId(null);
-        setWorkspaceName(null);
-        setBinding(null);
-        return;
-      }
-      const attemptsLeft = opts?.retryAttemptsLeft ?? 0;
-      const scheduleRetry = (seq: number) => {
-        if (attemptsLeft <= 0) return;
-        const delayMs = attemptsLeft >= 2 ? 500 : 1200;
-        wsRetryTimerRef.current = setTimeout(() => {
-          wsRetryTimerRef.current = null;
-          if (wsChannelRef.current.isCurrent(seq)) {
-            void loadCurrentWorkspace(sid, {
-              preserveOnError: true,
-              retryAttemptsLeft: attemptsLeft - 1,
-            });
-          }
-        }, delayMs);
-      };
-
-      const { seq, signal } = wsChannelRef.current.begin();
-      try {
-        const res = await fetchCurrentWorkspace(sid, signal);
-        if (!wsChannelRef.current.isCurrent(seq)) return;
-        setWorkspaceId(res.workspaceId);
-        setWorkspaceName(res.workspaceName);
-        setBinding((prev) =>
-          JSON.stringify(prev) === JSON.stringify(res.binding) ? prev : res.binding,
-        );
-        lastServerTokenRef.current = res.refreshToken;
-        if (res.workspaceId === null && attemptsLeft > 0) {
-          scheduleRetry(seq);
-        }
-      } catch (err) {
-        if (!wsChannelRef.current.isCurrent(seq)) return;
-        if (err instanceof Error && err.name === 'AbortError') return;
-        if (!opts?.preserveOnError) {
-          setWorkspaceId(null);
-          setWorkspaceName(null);
-          setBinding(null);
-        }
-        scheduleRetry(seq);
-      }
-    },
-    [clearWsRetryTimer],
-  );
-
+  // Pause polling while panel/workspace is hidden and probe once on return after >= refreshIntervalMs
   useEffect(() => {
-    void loadSettingsSnapshot();
-  }, [loadSettingsSnapshot]);
-
-  useEffect(() => {
-    void loadCurrentWorkspace(sessionId, { retryAttemptsLeft: 2 });
-  }, [sessionId, loadCurrentWorkspace]);
-
-  // Calibrate workspace binding once when panel becomes visible (e.g. expanded or tab switched back)
-  useEffect(() => {
-    const becameVisible = visible && !wasVisibleRef.current;
-    wasVisibleRef.current = visible;
-    if (becameVisible && sessionId) {
-      void loadCurrentWorkspace(sessionId, { preserveOnError: true, retryAttemptsLeft: 1 });
-    }
-  }, [visible, sessionId, loadCurrentWorkspace]);
-
-  // Escape closes settings sheet
-  useEffect(() => {
-    if (!settingsOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setSettingsOpen(false);
-        void loadSettingsSnapshot();
-        void loadCurrentWorkspace(sessionId);
-        setRefreshSignal((s) => s + 1);
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [settingsOpen, sessionId, loadSettingsSnapshot, loadCurrentWorkspace]);
-
-  // Primary push channel via ctx.uiConversation.events; fallback refreshToken probe only when unavailable
-  useEffect(() => {
-    const watch = registerWriteListener(ctx, (toolName) => {
-      if (toolName === 'jira_panel_bind' || toolName === 'jira_panel_unbind') {
-        void loadCurrentWorkspace(sessionId, { preserveOnError: true, retryAttemptsLeft: 1 });
-        return;
-      }
-      setRefreshSignal((s) => s + 1);
-    });
-
-    if (watch.active) {
-      return () => watch.dispose();
-    }
-
-    if (!visible || settingsOpen) return () => {};
-    const probeTimer = setInterval(() => {
-      void fetchRefreshStatus()
-        .then((status) => {
-          if (
-            lastServerTokenRef.current !== null &&
-            status.refreshToken !== lastServerTokenRef.current
-          ) {
-            lastServerTokenRef.current = status.refreshToken;
-            void loadCurrentWorkspace(sessionId);
-            setRefreshSignal((s) => s + 1);
-          } else {
-            lastServerTokenRef.current = status.refreshToken;
-          }
-        })
-        .catch(() => {});
-    }, 3000);
-
-    return () => {
-      clearInterval(probeTimer);
-      watch.dispose();
-    };
-  }, [ctx, visible, settingsOpen, sessionId, loadCurrentWorkspace]);
-
-  const toggleSettings = () => {
-    if (settingsOpen) {
-      setSettingsOpen(false);
-      void loadSettingsSnapshot();
-      void loadCurrentWorkspace(sessionId);
-      setRefreshSignal((s) => s + 1);
-      return;
-    }
-    setSettingsOpen(true);
-  };
-
-  const activeConn = settings?.connections.find(
-    (c) =>
-      settings.defaultConnection &&
-      c.name.toLowerCase() === settings.defaultConnection.toLowerCase(),
-  );
-
-  // Project catalog supplies full project names for top-bar shared context badges
-  useEffect(() => {
-    if (!workspaceId || !binding) {
-      setProjectCatalog([]);
-      return;
-    }
-    let active = true;
-    const ctrl = new AbortController();
-    listProjects(activeConn?.name, ctrl.signal)
-      .then((list) => {
-        if (active) setProjectCatalog(list);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-      ctrl.abort();
-    };
-  }, [workspaceId, Boolean(binding), activeConn?.name]);
-
-  const headerContext = useMemo(
-    () => resolvePanelContext(binding, projectCatalog),
-    [binding, projectCatalog],
-  );
-
-  const bindingKey = binding ? JSON.stringify(binding) : '';
-  const connKey = activeConn?.name ?? '';
-  const contextKey = `${workspaceId ?? ''}|${sessionId ?? ''}|${bindingKey}|${connKey}`;
-
-  // Full reset of all three tabs on workspace / binding / connection change (skip initial mount)
-  useEffect(() => {
-    if (contextKeyRef.current === null) {
-      contextKeyRef.current = contextKey;
-      return;
-    }
-    if (contextKeyRef.current === contextKey) return;
-    contextKeyRef.current = contextKey;
-    setResetKey((k) => k + 1);
-    setMountedTabs([activeTabId]);
-    setTabSubContexts({});
-    setFilterToggleByTab({});
-    hiddenAtRef.current = {};
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [contextKey]);
-
-  const refreshIntervalMs = settings?.panel.refreshIntervalMs ?? 15_000;
-
-  // Pause polling while panel is hidden and probe once on return after >= refreshIntervalMs
-  useEffect(() => {
-    const becameHidden = wasVisibleRef.current && !visible;
-    const becameVisible = visible && !wasVisibleRef.current;
-    wasVisibleRef.current = visible;
+    const becameHidden = wasVisibleRef.current && !effectiveVisible;
+    const becameVisible = effectiveVisible && !wasVisibleRef.current;
+    wasVisibleRef.current = effectiveVisible;
     if (becameHidden) {
       hiddenAtRef.current[activeTabId] = Date.now();
     } else if (becameVisible) {
@@ -303,27 +140,35 @@ export function PanelBody(props: PanelBodyProps) {
         }));
       }
     }
-  }, [visible, activeTabId, refreshIntervalMs]);
+  }, [effectiveVisible, activeTabId, refreshIntervalMs]);
 
-  const activateTab = (tabId: PanelTabId) => {
-    if (tabId === activeTabId) return;
-    const now = Date.now();
-    hiddenAtRef.current[activeTabId] = now;
-    const hiddenAt = hiddenAtRef.current[tabId];
-    hiddenAtRef.current[tabId] = undefined;
-    if (shouldProbeOnActivate(hiddenAt, now, refreshIntervalMs)) {
-      setProbeSignals((prev) => ({
-        ...prev,
-        [tabId]: prev[tabId] + 1,
-      }));
-    }
-    setMountedTabs((prev) => nextMountedTabs(prev, tabId));
-    setActiveTabId(tabId);
-  };
+  const activateTab = useCallback(
+    (tabId: PanelTabId) => {
+      if (tabId === activeTabRef.current) return;
+      const now = Date.now();
+      hiddenAtRef.current[activeTabRef.current] = now;
+      const hiddenAt = hiddenAtRef.current[tabId];
+      hiddenAtRef.current[tabId] = undefined;
+      if (shouldProbeOnActivate(hiddenAt, now, refreshIntervalMs)) {
+        setProbeSignals((prev) => ({
+          ...prev,
+          [tabId]: prev[tabId] + 1,
+        }));
+      }
+      setMountedTabs((prev) => nextMountedTabs(prev, tabId));
+      setActiveTabId(tabId);
+    },
+    [refreshIntervalMs],
+  );
 
-  const refreshActiveTab = () => {
-    setRefreshVersionByTab((prev) => bumpActiveTabRefresh(prev, activeTabId));
-  };
+  const refreshActiveTab = useCallback(() => {
+    setRefreshVersionByTab((prev) => bumpActiveTabRefresh(prev, activeTabRef.current));
+  }, []);
+
+  useEffect(() => {
+    onRegisterControls(entry.cacheKey, { activateTab, refreshActiveTab });
+    return () => onRegisterControls(entry.cacheKey, null);
+  }, [entry.cacheKey, activateTab, refreshActiveTab, onRegisterControls]);
 
   const handleLoadingChange = useCallback((tabId: PanelTabId, loading: boolean) => {
     setLoadingByTab((prev) => setTabLoading(prev, tabId, loading));
@@ -367,23 +212,21 @@ export function PanelBody(props: PanelBodyProps) {
 
   const queryCtxFor = (tabId: PanelTabId): PanelQueryContext => ({
     ctx,
-    workspaceId,
-    workspaceName,
+    workspaceId: entry.workspaceId,
+    workspaceName: entry.workspaceName,
     sessionId,
-    binding,
+    binding: entry.binding,
     projectCatalog,
-    connectionName: activeConn?.name,
-    connectionBaseUrl: activeConn?.url,
-    visible: visible && !settingsOpen,
-    isActive: visible && !settingsOpen && activeTabId === tabId,
+    connectionName,
+    connectionBaseUrl,
+    visible: effectiveVisible,
+    isActive: effectiveVisible && activeTabId === tabId,
     refreshIntervalMs,
     refreshSignal,
     tabRefreshSignal: refreshVersionByTab[tabId],
     probeSignal: probeSignals[tabId],
     tabSubContext: tabSubContexts[tabId],
-    onBindingChanged: (nextBinding) => {
-      setBinding(nextBinding);
-    },
+    onBindingChanged,
     onSubContextChange: (subContext) => {
       setTabSubContexts((prev) => {
         if (JSON.stringify(prev[tabId]) === JSON.stringify(subContext)) return prev;
@@ -395,17 +238,392 @@ export function PanelBody(props: PanelBodyProps) {
   });
 
   const activeTab = PANEL_TABS.find((t) => t.id === activeTabId) ?? PANEL_TABS[0];
-  const externalLink: TabExternalLink | null = resolveTabExternalLink(
-    activeTab,
-    queryCtxFor(activeTab.id),
+  const externalLink = resolveTabExternalLink(activeTab, queryCtxFor(activeTab.id));
+  const activeLoading = loadingByTab[activeTabId];
+  const activeFilterToggle = filterToggleByTab[activeTabId] ?? null;
+  const activeSubContext = tabSubContexts[activeTabId];
+
+  useEffect(() => {
+    onChromeChange(entry.cacheKey, {
+      activeTabId,
+      loading: activeLoading,
+      filterToggle: activeFilterToggle,
+      subContext: activeSubContext,
+      externalLink,
+    });
+  }, [
+    entry.cacheKey,
+    activeTabId,
+    activeLoading,
+    activeFilterToggle,
+    activeSubContext,
+    externalLink,
+    onChromeChange,
+  ]);
+
+  return (
+    <div
+      className="jira_tabPane"
+      data-dsh-jira-panel-workspace={entry.workspaceId}
+      aria-hidden={!isCurrent || undefined}
+      style={{ display: isCurrent ? 'flex' : 'none' }}
+    >
+      {PANEL_TABS.filter((tab) => mountedTabs.includes(tab.id)).map((tab) => (
+        <div
+          key={tab.id}
+          className="jira_tabPane"
+          data-dsh-jira-panel-tab-pane={tab.id}
+          aria-hidden={tab.id !== activeTabId || undefined}
+          style={{ display: tab.id === activeTabId ? 'flex' : 'none' }}
+        >
+          {tab.render(queryCtxFor(tab.id))}
+        </div>
+      ))}
+    </div>
   );
+}, (prev, next) => {
+  // Freeze hidden background workspaces completely so they perform zero re-renders
+  if (!prev.isCurrent && !next.isCurrent && prev.entry.cacheKey === next.entry.cacheKey) {
+    return true;
+  }
+  return (
+    prev.isCurrent === next.isCurrent &&
+    prev.entry.cacheKey === next.entry.cacheKey &&
+    prev.entry.workspaceName === next.entry.workspaceName &&
+    prev.sessionId === next.sessionId &&
+    prev.projectCatalog === next.projectCatalog &&
+    prev.connectionName === next.connectionName &&
+    prev.connectionBaseUrl === next.connectionBaseUrl &&
+    prev.panelVisible === next.panelVisible &&
+    prev.settingsOpen === next.settingsOpen &&
+    prev.refreshIntervalMs === next.refreshIntervalMs &&
+    prev.refreshSignal === next.refreshSignal &&
+    prev.onBindingChanged === next.onBindingChanged &&
+    prev.onChromeChange === next.onChromeChange &&
+    prev.onRegisterControls === next.onRegisterControls
+  );
+});
+
+export function PanelBody(props: PanelBodyProps) {
+  const { ctx, visible } = props;
+  const sessionId = useSessionId(ctx);
+  const sheetId = useId();
+
+  const [settings, setSettings] = useState<JiraSettingsPayload | null>(null);
+  const [resolvedSessionId, setResolvedSessionId] = useState<string | null>(null);
+  const [workspaceId, setWorkspaceId] = useState<string | null>(null);
+  const [workspaceName, setWorkspaceName] = useState<string | null>(null);
+  const [binding, setBinding] = useState<WorkspaceBinding | null>(null);
+  const [projectCatalog, setProjectCatalog] = useState<ProjectDto[]>([]);
+  const [workspacePool, setWorkspacePool] = useState<WorkspacePoolEntry[]>([]);
+  const [chromeByKey, setChromeByKey] = useState<Record<string, WorkspaceChromeState>>({});
+  const [refreshSignalByKey, setRefreshSignalByKey] = useState<Record<string, number>>({});
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [bindingEditOpen, setBindingEditOpen] = useState(false);
+
+  const wsChannelRef = useRef(createRequestChannel());
+  const wsRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastServerTokenRef = useRef<number | null>(null);
+  const wasVisibleRef = useRef(visible);
+  const controlsByKeyRef = useRef<Map<string, WorkspaceControls>>(new Map());
+  const activeCacheKeyRef = useRef<string | null>(null);
+
+  const clearWsRetryTimer = useCallback(() => {
+    if (wsRetryTimerRef.current !== null) {
+      clearTimeout(wsRetryTimerRef.current);
+      wsRetryTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => clearWsRetryTimer(), [clearWsRetryTimer]);
+
+  const loadSettingsSnapshot = useCallback(async () => {
+    try {
+      const next = await fetchSettings();
+      setSettings(next);
+    } catch {
+      // Surface inside SettingsCard or list calls
+    }
+  }, []);
+
+  const loadCurrentWorkspace = useCallback(
+    async (
+      sid: string | undefined,
+      opts?: { preserveOnError?: boolean; retryAttemptsLeft?: number },
+    ) => {
+      clearWsRetryTimer();
+      if (!sid) {
+        wsChannelRef.current.abort();
+        setResolvedSessionId(null);
+        setWorkspaceId(null);
+        setWorkspaceName(null);
+        setBinding(null);
+        return;
+      }
+      const attemptsLeft = opts?.retryAttemptsLeft ?? 0;
+      const scheduleRetry = (seq: number) => {
+        if (attemptsLeft <= 0) return;
+        const delayMs = attemptsLeft >= 2 ? 500 : 1200;
+        wsRetryTimerRef.current = setTimeout(() => {
+          wsRetryTimerRef.current = null;
+          if (wsChannelRef.current.isCurrent(seq)) {
+            void loadCurrentWorkspace(sid, {
+              preserveOnError: true,
+              retryAttemptsLeft: attemptsLeft - 1,
+            });
+          }
+        }, delayMs);
+      };
+
+      const { seq, signal } = wsChannelRef.current.begin();
+      try {
+        const res = await fetchCurrentWorkspace(sid, signal);
+        if (!wsChannelRef.current.isCurrent(seq)) return;
+        setResolvedSessionId(sid);
+        setWorkspaceId(res.workspaceId);
+        setWorkspaceName(res.workspaceName);
+        setBinding((prev) =>
+          JSON.stringify(prev) === JSON.stringify(res.binding) ? prev : res.binding,
+        );
+        lastServerTokenRef.current = res.refreshToken;
+        if (res.workspaceId === null && attemptsLeft > 0) {
+          scheduleRetry(seq);
+        }
+      } catch (err) {
+        if (!wsChannelRef.current.isCurrent(seq)) return;
+        if (err instanceof Error && err.name === 'AbortError') return;
+        if (!opts?.preserveOnError) {
+          setResolvedSessionId(null);
+          setWorkspaceId(null);
+          setWorkspaceName(null);
+          setBinding(null);
+        }
+        scheduleRetry(seq);
+      }
+    },
+    [clearWsRetryTimer],
+  );
+
+  const bumpActiveRefreshSignal = useCallback(() => {
+    const key = activeCacheKeyRef.current;
+    if (!key) return;
+    setRefreshSignalByKey((prev) => ({ ...prev, [key]: (prev[key] ?? 0) + 1 }));
+  }, []);
+
+  useEffect(() => {
+    void loadSettingsSnapshot();
+  }, [loadSettingsSnapshot]);
+
+  // Only resolve workspace when the Jira panel is actually visible (closed/hidden panel never consumes LRU)
+  useEffect(() => {
+    wasVisibleRef.current = visible;
+    if (!visible) {
+      wsChannelRef.current.abort();
+      clearWsRetryTimer();
+      return;
+    }
+    void loadCurrentWorkspace(sessionId, { preserveOnError: true, retryAttemptsLeft: 2 });
+    return () => {
+      wsChannelRef.current.abort();
+      clearWsRetryTimer();
+    };
+  }, [visible, sessionId, loadCurrentWorkspace, clearWsRetryTimer]);
+
+  // Escape closes settings sheet
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSettingsOpen(false);
+        void loadSettingsSnapshot();
+        void loadCurrentWorkspace(sessionId, { preserveOnError: true });
+        bumpActiveRefreshSignal();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [settingsOpen, sessionId, loadSettingsSnapshot, loadCurrentWorkspace, bumpActiveRefreshSignal]);
+
+  // Primary push channel via ctx.uiConversation.events; fallback refreshToken probe only when unavailable
+  useEffect(() => {
+    const watch = registerWriteListener(ctx, (toolName) => {
+      if (toolName === 'jira_panel_bind' || toolName === 'jira_panel_unbind') {
+        void loadCurrentWorkspace(sessionId, { preserveOnError: true, retryAttemptsLeft: 1 });
+        return;
+      }
+      bumpActiveRefreshSignal();
+    });
+
+    if (watch.active) {
+      return () => watch.dispose();
+    }
+
+    if (!visible || settingsOpen) return () => {};
+    const probeTimer = setInterval(() => {
+      void fetchRefreshStatus()
+        .then((status) => {
+          if (
+            lastServerTokenRef.current !== null &&
+            status.refreshToken !== lastServerTokenRef.current
+          ) {
+            lastServerTokenRef.current = status.refreshToken;
+            void loadCurrentWorkspace(sessionId, { preserveOnError: true });
+            bumpActiveRefreshSignal();
+          } else {
+            lastServerTokenRef.current = status.refreshToken;
+          }
+        })
+        .catch(() => {});
+    }, 3000);
+
+    return () => {
+      clearInterval(probeTimer);
+      watch.dispose();
+    };
+  }, [ctx, visible, settingsOpen, sessionId, loadCurrentWorkspace, bumpActiveRefreshSignal]);
+
+  const toggleSettings = () => {
+    if (settingsOpen) {
+      setSettingsOpen(false);
+      void loadSettingsSnapshot();
+      void loadCurrentWorkspace(sessionId, { preserveOnError: true });
+      bumpActiveRefreshSignal();
+      return;
+    }
+    setSettingsOpen(true);
+  };
+
+  const activeConn = settings?.connections.find(
+    (c) =>
+      settings.defaultConnection &&
+      c.name.toLowerCase() === settings.defaultConnection.toLowerCase(),
+  );
+
+  // Project catalog supplies full project names for top-bar shared context badges
+  useEffect(() => {
+    if (!workspaceId || !binding) {
+      setProjectCatalog([]);
+      return;
+    }
+    let active = true;
+    const ctrl = new AbortController();
+    listProjects(activeConn?.name, ctrl.signal)
+      .then((list) => {
+        if (active) setProjectCatalog(list);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      ctrl.abort();
+    };
+  }, [workspaceId, Boolean(binding), activeConn?.name]);
+
+  const headerContext = useMemo(
+    () => resolvePanelContext(binding, projectCatalog),
+    [binding, projectCatalog],
+  );
+
+  const refreshIntervalMs = settings?.panel.refreshIntervalMs ?? 15_000;
+  const workspaceCacheSize = clampWorkspaceCacheSize(settings?.panel.workspaceCacheSize);
+  const activeCacheKey = buildWorkspaceCacheKey(workspaceId, binding, activeConn?.name);
+  activeCacheKeyRef.current = activeCacheKey;
+
+  // Touch LRU pool ONLY while panel is visible AND workspace resolution matches the current session
+  useEffect(() => {
+    if (!visible || !activeCacheKey || !workspaceId) return;
+    if (!sessionId || resolvedSessionId !== sessionId) return;
+    setWorkspacePool((prev) =>
+      touchWorkspacePool(
+        prev,
+        { cacheKey: activeCacheKey, workspaceId, workspaceName, binding },
+        workspaceCacheSize,
+      ),
+    );
+  }, [
+    visible,
+    sessionId,
+    resolvedSessionId,
+    activeCacheKey,
+    workspaceId,
+    workspaceName,
+    binding,
+    workspaceCacheSize,
+  ]);
+
+  // Immediately trim LRU pool when workspaceCacheSize is lowered in settings
+  useEffect(() => {
+    setWorkspacePool((prev) => trimWorkspacePool(prev, workspaceCacheSize, activeCacheKey));
+  }, [workspaceCacheSize, activeCacheKey]);
+
+  const handleChromeChange = useCallback((cacheKey: string, chrome: WorkspaceChromeState) => {
+    setChromeByKey((prev) => {
+      const cur = prev[cacheKey];
+      if (
+        cur &&
+        cur.activeTabId === chrome.activeTabId &&
+        cur.loading === chrome.loading &&
+        cur.filterToggle === chrome.filterToggle &&
+        JSON.stringify(cur.subContext) === JSON.stringify(chrome.subContext) &&
+        cur.externalLink?.url === chrome.externalLink?.url &&
+        cur.externalLink?.label === chrome.externalLink?.label
+      ) {
+        return prev;
+      }
+      return { ...prev, [cacheKey]: chrome };
+    });
+  }, []);
+
+  const handleRegisterControls = useCallback(
+    (cacheKey: string, controls: WorkspaceControls | null) => {
+      if (controls) {
+        controlsByKeyRef.current.set(cacheKey, controls);
+      } else {
+        controlsByKeyRef.current.delete(cacheKey);
+      }
+    },
+    [],
+  );
+
+  const activeChrome: WorkspaceChromeState =
+    (activeCacheKey ? chromeByKey[activeCacheKey] : undefined) ?? {
+      activeTabId: PANEL_TABS[0].id,
+      loading: false,
+      filterToggle: null,
+      subContext: undefined,
+      externalLink: resolveTabExternalLink(PANEL_TABS[0], {
+        ctx,
+        workspaceId,
+        workspaceName,
+        sessionId,
+        binding,
+        projectCatalog,
+        connectionName: activeConn?.name,
+        connectionBaseUrl: activeConn?.url,
+        visible: visible && !settingsOpen,
+        isActive: false,
+        refreshIntervalMs,
+        refreshSignal: 0,
+        onBindingChanged: setBinding,
+      }),
+    };
+
+  const handleActivateTab = (tabId: PanelTabId) => {
+    if (!activeCacheKey) return;
+    controlsByKeyRef.current.get(activeCacheKey)?.activateTab(tabId);
+  };
+
+  const handleRefreshActiveTab = () => {
+    if (!activeCacheKey) return;
+    controlsByKeyRef.current.get(activeCacheKey)?.refreshActiveTab();
+  };
+
   const credApi = (ctx as unknown as { remote?: RemoteFace }).remote?.credentials ?? null;
 
   return (
     <div className="jira_panelRoot" data-dsh-jira-panel-root="">
       <PanelHeader
         context={headerContext}
-        externalLink={externalLink}
+        externalLink={activeChrome.externalLink}
         sheetId={sheetId}
         settingsOpen={settingsOpen}
         bindingEditOpen={bindingEditOpen}
@@ -414,27 +632,44 @@ export function PanelBody(props: PanelBodyProps) {
       />
 
       <PanelTabBar
-        activeTabId={activeTabId}
-        loading={loadingByTab[activeTabId]}
-        filterToggle={filterToggleByTab[activeTabId] ?? null}
-        showRefresh={shouldShowTabBarRefresh(tabSubContexts[activeTabId])}
-        onActivateTab={activateTab}
-        onRefresh={refreshActiveTab}
+        activeTabId={activeChrome.activeTabId}
+        loading={activeChrome.loading}
+        filterToggle={activeChrome.filterToggle}
+        showRefresh={shouldShowTabBarRefresh(activeChrome.subContext)}
+        onActivateTab={handleActivateTab}
+        onRefresh={handleRefreshActiveTab}
       />
 
       <div className="jira_main">
         <main className="jira_panelContent">
-          {PANEL_TABS.filter((tab) => mountedTabs.includes(tab.id)).map((tab) => (
-            <div
-              key={`${tab.id}-${resetKey}`}
-              className="jira_tabPane"
-              data-dsh-jira-panel-tab-pane={tab.id}
-              aria-hidden={tab.id !== activeTabId || undefined}
-              style={{ display: tab.id === activeTabId ? 'flex' : 'none' }}
-            >
-              {tab.render(queryCtxFor(tab.id))}
-            </div>
+          {workspacePool.map((entry) => (
+            <WorkspacePanelContainer
+              key={entry.cacheKey}
+              ctx={ctx}
+              entry={entry}
+              sessionId={sessionId}
+              projectCatalog={entry.cacheKey === activeCacheKey ? projectCatalog : []}
+              connectionName={activeConn?.name}
+              connectionBaseUrl={activeConn?.url}
+              panelVisible={visible}
+              settingsOpen={settingsOpen}
+              isCurrent={entry.cacheKey === activeCacheKey}
+              refreshIntervalMs={refreshIntervalMs}
+              refreshSignal={refreshSignalByKey[entry.cacheKey] ?? 0}
+              onBindingChanged={setBinding}
+              onChromeChange={handleChromeChange}
+              onRegisterControls={handleRegisterControls}
+            />
           ))}
+
+          {!activeCacheKey && (
+            <div className="jira_tabPane" data-dsh-jira-panel-tab-pane="issues">
+              <div className="jira_emptyState" data-dsh-jira-panel-unbound="">
+                <div>当前会话未关联工作区，无法展示 Jira Issue。</div>
+                <div className="jira_muted">请切换到已打开的工作区会话后再绑定 Jira 项目或 JQL。</div>
+              </div>
+            </div>
+          )}
         </main>
 
         {settingsOpen && (
@@ -477,12 +712,10 @@ export function PanelBody(props: PanelBodyProps) {
           initialBinding={binding}
           embeddedInModal
           onSaved={(next) => {
-            // C-10: InlineBindingForm already wrote via bindings.update; update local
-            // binding immediately so contextKey resets all views and refreshSignal notifies them.
             setBindingEditOpen(false);
             setBinding(next);
-            setRefreshSignal((s) => s + 1);
-            void loadCurrentWorkspace(sessionId);
+            bumpActiveRefreshSignal();
+            void loadCurrentWorkspace(sessionId, { preserveOnError: true });
           }}
           onCancel={() => setBindingEditOpen(false)}
         />

@@ -18,7 +18,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-describe('host routes, core 17 tools + 3 AI binding tools & workspace resolution (Tasks 1.2, 1.3)', () => {
+describe('host routes, core 19 tools + 3 AI binding tools & workspace resolution (Tasks 1.2, 1.3)', () => {
   function setupHost(fetchImpl?: FetchLike) {
     const store = createShellStore({
       initialConfig: {
@@ -217,7 +217,7 @@ describe('host routes, core 17 tools + 3 AI binding tools & workspace resolution
     ]);
   });
 
-  it('registers 17 core tools + 3 AI binding tools with zero name collisions, bumps refreshToken on writes, and validates unbound workspace', async () => {
+  it('registers 19 core tools + 3 AI binding tools with zero name collisions, bumps refreshToken on writes, and validates unbound workspace', async () => {
     const fetchMock = vi.fn<FetchLike>(async (url, init) => {
       if (String(url).endsWith('/comment') && init?.method === 'POST') {
         return jsonResponse({
@@ -232,11 +232,13 @@ describe('host routes, core 17 tools + 3 AI binding tools & workspace resolution
 
     const { store, core, resolveWorkspace } = setupHost(fetchMock);
     const tools = buildAllShellTools({ core, store, resolveWorkspace });
-    expect(tools).toHaveLength(20);
+    expect(tools).toHaveLength(22);
 
     const byName = new Map(tools.map((t) => [t.name, t]));
     expect(byName.has('jira_search_issues')).toBe(true);
     expect(byName.has('jira_add_comment')).toBe(true);
+    expect(byName.has('jira_get_worklogs')).toBe(true);
+    expect(byName.has('jira_add_worklog')).toBe(true);
     expect(byName.has('jira_list_versions')).toBe(true);
     expect(byName.has('jira_get_version_counts')).toBe(true);
     expect(byName.has('jira_get_activity')).toBe(true);

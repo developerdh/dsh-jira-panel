@@ -18,6 +18,10 @@ export const DEFAULT_REFRESH_INTERVAL_MS = 15_000;
 export const MIN_REFRESH_INTERVAL_MS = 5_000;
 export const MAX_REFRESH_INTERVAL_MS = 120_000;
 
+export const DEFAULT_WORKSPACE_CACHE_SIZE = 3;
+export const MIN_WORKSPACE_CACHE_SIZE = 1;
+export const MAX_WORKSPACE_CACHE_SIZE = 8;
+
 export interface JiraShellConnection {
   name: string;
   url: string;
@@ -33,6 +37,7 @@ export type WorkspaceBindingMap = Record<string, WorkspaceBinding>;
 export interface PanelDisplayConfig {
   defaultWidth: number;
   refreshIntervalMs: number;
+  workspaceCacheSize: number;
 }
 
 export interface JiraSettingsPayload {
@@ -53,6 +58,7 @@ export function defaultPanelConfig(): PanelDisplayConfig {
   return {
     defaultWidth: DEFAULT_PANEL_WIDTH,
     refreshIntervalMs: DEFAULT_REFRESH_INTERVAL_MS,
+    workspaceCacheSize: DEFAULT_WORKSPACE_CACHE_SIZE,
   };
 }
 
@@ -70,6 +76,10 @@ export function validatePanelConfig(raw: unknown): PanelDisplayConfig {
     obj.refreshIntervalMs === undefined
       ? DEFAULT_REFRESH_INTERVAL_MS
       : Number(obj.refreshIntervalMs);
+  const workspaceCacheSize =
+    obj.workspaceCacheSize === undefined
+      ? DEFAULT_WORKSPACE_CACHE_SIZE
+      : Number(obj.workspaceCacheSize);
 
   if (
     !Number.isInteger(defaultWidth) ||
@@ -91,8 +101,18 @@ export function validatePanelConfig(raw: unknown): PanelDisplayConfig {
       `panel.refreshIntervalMs 必须为 ${MIN_REFRESH_INTERVAL_MS}~${MAX_REFRESH_INTERVAL_MS} 的整数`,
     );
   }
+  if (
+    !Number.isInteger(workspaceCacheSize) ||
+    workspaceCacheSize < MIN_WORKSPACE_CACHE_SIZE ||
+    workspaceCacheSize > MAX_WORKSPACE_CACHE_SIZE
+  ) {
+    throw new JiraBridgeError(
+      'validation',
+      `panel.workspaceCacheSize 必须为 ${MIN_WORKSPACE_CACHE_SIZE}~${MAX_WORKSPACE_CACHE_SIZE} 的整数`,
+    );
+  }
 
-  return { defaultWidth, refreshIntervalMs };
+  return { defaultWidth, refreshIntervalMs, workspaceCacheSize };
 }
 
 export function validateConnections(raw: unknown): JiraShellConnection[] {

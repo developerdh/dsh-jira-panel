@@ -194,7 +194,7 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
     versionsChannelRef.current.abort();
     countsChannelRef.current.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceId, sessionId, bindingKey, connectionName]);
+  }, [workspaceId, bindingKey, connectionName]);
 
   // Clear counts and reset page only when switching active project (never during in-place refresh)
   useEffect(() => {

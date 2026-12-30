@@ -4,12 +4,14 @@ import {
   fetchComments,
   fetchIssue,
   fetchMyself,
+  fetchWorklogs,
   formatClientError,
   type ActivityEvent,
   type ActivityPage,
   type CommentDto,
   type IssueDto,
   type UserDto,
+  type WorklogDto,
 } from '../api.js';
 import { formatDateTime } from '../formatters.js';
 import {
@@ -76,6 +78,7 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
   const [detailKey, setDetailKey] = useState<string | null>(null);
   const [detailIssue, setDetailIssue] = useState<IssueDto | null>(null);
   const [detailComments, setDetailComments] = useState<CommentDto[]>([]);
+  const [detailWorklogs, setDetailWorklogs] = useState<WorklogDto[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [scrollButtons, setScrollButtons] = useState({ showTop: false, showBottom: false });
@@ -121,12 +124,13 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
     setDetailKey(null);
     setDetailIssue(null);
     setDetailComments([]);
+    setDetailWorklogs([]);
     setDetailError(null);
     savedScrollTopRef.current = 0;
     atTopRef.current = true;
     lastProbeSignalRef.current = probeSignal;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceId, sessionId, bindingKey, connectionName]);
+  }, [workspaceId, bindingKey, connectionName]);
 
   // Current-user identity for 「与我相关」 local filter
   useEffect(() => {
@@ -281,13 +285,15 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
       setDetailLoading(true);
       setDetailError(null);
       try {
-        const [issue, comments] = await Promise.all([
+        const [issue, comments, worklogs] = await Promise.all([
           fetchIssue(issueKey, connectionName, signal),
           fetchComments(issueKey, connectionName, signal),
+          fetchWorklogs(issueKey, connectionName, signal).catch(() => [] as WorklogDto[]),
         ]);
         if (!detailChannelRef.current.isCurrent(seq)) return;
         setDetailIssue(issue);
         setDetailComments(comments);
+        setDetailWorklogs(worklogs);
       } catch (err) {
         if (!detailChannelRef.current.isCurrent(seq)) return;
         if (err instanceof Error && err.name === 'AbortError') return;
@@ -384,6 +390,7 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
     savedScrollTopRef.current = scrollRef.current?.scrollTop ?? 0;
     setDetailKey(event.issueKey);
     setDetailIssue(null);
+    setDetailWorklogs([]);
     void loadDetail(event.issueKey);
   };
 
@@ -425,6 +432,7 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
           connectionName={connectionName}
           issue={detailIssue}
           comments={detailComments}
+          worklogs={detailWorklogs}
           loading={detailLoading}
           error={detailError}
           baseUrl={connectionBaseUrl}

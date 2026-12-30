@@ -165,6 +165,19 @@ export async function dispatchJiraApi(
         coreCtxFor(store, body.connection),
       );
 
+    case 'issue.worklog.list': {
+      const getWorklogs = (
+        core as unknown as {
+          getWorklogs?: (key: string, ctx?: unknown) => Promise<unknown>;
+        }
+      ).getWorklogs;
+      if (!getWorklogs) return [];
+      return getWorklogs(
+        String(body.key ?? ''),
+        coreCtxFor(store, body.connection),
+      );
+    }
+
     case 'user.search':
       return core.searchUsers(
         String(body.query ?? ''),

@@ -53,7 +53,7 @@ export function InlineBindingForm(props: InlineBindingFormProps) {
     setComboOpen(false);
     setError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceId, sessionId]);
+  }, [workspaceId]);
 
   useEffect(() => {
     let active = true;

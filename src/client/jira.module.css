@@ -1380,7 +1380,7 @@ body[data-ds-dark-theme] {
 
 .jira_field {
   display: grid;
-  grid-template-columns: 64px 1fr;
+  grid-template-columns: 92px 1fr;
   align-items: start;
   column-gap: 10px;
   row-gap: 4px;
@@ -1611,6 +1611,104 @@ body[data-ds-dark-theme] {
   gap: 8px;
   margin-bottom: 4px;
   font-size: 12px;
+}
+
+/* ===== 时间跟踪与工作日志（只读展示） ===== */
+.jira_timeTrackGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+@container (max-width: 360px) {
+  .jira_timeTrackGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.jira_timeTrackProgressRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.jira_timeTrackBar {
+  flex: 1;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--jira-hover-strong);
+  overflow: hidden;
+}
+
+.jira_timeTrackFill {
+  height: 100%;
+  background: var(--jira-accent);
+  transition: width 0.2s ease;
+}
+
+.jira_timeTrackFillDone {
+  background: var(--jira-st-done);
+}
+
+.jira_timeTrackFillOver {
+  height: 100%;
+  background: var(--jira-st-fail);
+  transition: width 0.2s ease;
+}
+
+.jira_timeTrackPct {
+  font-size: 11px;
+  flex: none;
+  white-space: nowrap;
+}
+
+.jira_timeTrackPctDone {
+  color: var(--jira-st-done);
+}
+
+.jira_timeTrackPctOver {
+  color: var(--jira-st-fail);
+  font-weight: 500;
+}
+
+.jira_worklogList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.jira_worklogCard {
+  flex: 0 0 auto;
+  padding: 8px 10px;
+  border-radius: var(--jira-radius-s);
+  background: var(--jira-bg-panel);
+  border: 1px solid var(--jira-border);
+  min-width: 0;
+}
+
+.jira_worklogMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.jira_worklogCard .jira_wiki {
+  margin-top: 4px;
+}
+
+.jira_worklogAuthorRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .jira_attachmentList {

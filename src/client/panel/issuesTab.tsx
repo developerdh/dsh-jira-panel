@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { ISSUES_TAB_DEFAULT_FILTER } from '../filterJql.js';
 import { InlineBindingForm } from './inlineBindingForm.js';
 import { IssueListView } from './issueListView.js';
 import type { PanelQueryContext } from './tabs.js';
@@ -48,6 +49,7 @@ export function IssuesTab(props: { queryCtx: PanelQueryContext }) {
     <IssueListView
       queryCtx={queryCtx}
       scope={binding}
+      initialFilter={ISSUES_TAB_DEFAULT_FILTER}
       initialFilterCollapsed={false}
       liftFilterToggleToTabBar
       dataAttr="data-dsh-jira-panel-issues"

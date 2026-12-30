@@ -5,6 +5,8 @@ import type {
   IssueDto,
   IssueFieldValueDto,
   StatusDto,
+  TimeTrackingDto,
+  WorklogDto,
 } from '../api.js';
 import {
   formatDateTime,
@@ -47,6 +49,94 @@ export function buildIssueBrowseUrl(baseUrl: string | undefined, key: string): s
   const normalized = baseUrl.replace(/\/+$/, '');
   const url = `${normalized}/browse/${encodeURIComponent(key)}`;
   return isSafeHttpUrl(url) ? url : null;
+}
+
+export function hasTimeTracking(tt: TimeTrackingDto | undefined): boolean {
+  if (!tt) return false;
+  return Boolean(
+    (tt.originalEstimate && tt.originalEstimate.trim()) ||
+      (tt.remainingEstimate && tt.remainingEstimate.trim()) ||
+      (tt.timeSpent && tt.timeSpent.trim()) ||
+      (typeof tt.originalEstimateSeconds === 'number' && tt.originalEstimateSeconds > 0) ||
+      (typeof tt.remainingEstimateSeconds === 'number' && tt.remainingEstimateSeconds > 0) ||
+      (typeof tt.timeSpentSeconds === 'number' && tt.timeSpentSeconds > 0),
+  );
+}
+
+export interface TimeTrackingProgress {
+  status: 'normal' | 'complete' | 'over';
+  percent: number;
+  baseWidthPct: number;
+  overWidthPct: number;
+  overLabel?: string;
+}
+
+export function formatDurationSeconds(seconds: number): string {
+  const totalMinutes = Math.max(1, Math.round(seconds / 60));
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours > 0 && minutes > 0) return `${hours}h ${minutes}m`;
+  if (hours > 0) return `${hours}h`;
+  return `${minutes}m`;
+}
+
+export function describeTimeTrackingProgress(
+  tt: TimeTrackingDto | undefined,
+): TimeTrackingProgress | null {
+  if (!tt) return null;
+  const spent =
+    typeof tt.timeSpentSeconds === 'number' &&
+    Number.isFinite(tt.timeSpentSeconds) &&
+    tt.timeSpentSeconds >= 0
+      ? tt.timeSpentSeconds
+      : 0;
+  const orig =
+    typeof tt.originalEstimateSeconds === 'number' &&
+    Number.isFinite(tt.originalEstimateSeconds) &&
+    tt.originalEstimateSeconds > 0
+      ? tt.originalEstimateSeconds
+      : 0;
+  const rem =
+    typeof tt.remainingEstimateSeconds === 'number' &&
+    Number.isFinite(tt.remainingEstimateSeconds) &&
+    tt.remainingEstimateSeconds > 0
+      ? tt.remainingEstimateSeconds
+      : 0;
+
+  // Only show progress bar when an actual estimate exists (original > 0, or remaining > 0).
+  // When neither estimate exists, showing 100% for logged-only work is misleading.
+  const base = orig > 0 ? orig : rem > 0 ? spent + rem : 0;
+  if (base <= 0) return null;
+
+  const percent = Math.round((spent / base) * 100);
+  if (spent > base) {
+    const baseWidthPct = Math.max(1, Math.min(99, Math.round((base / spent) * 100)));
+    return {
+      status: 'over',
+      percent,
+      baseWidthPct,
+      overWidthPct: 100 - baseWidthPct,
+      overLabel: formatDurationSeconds(spent - base),
+    };
+  }
+  if (spent === base) {
+    return {
+      status: 'complete',
+      percent: 100,
+      baseWidthPct: 100,
+      overWidthPct: 0,
+    };
+  }
+  return {
+    status: 'normal',
+    percent,
+    baseWidthPct: Math.max(0, Math.min(100, percent)),
+    overWidthPct: 0,
+  };
+}
+
+export function computeTimeTrackingProgress(tt: TimeTrackingDto | undefined): number | null {
+  return describeTimeTrackingProgress(tt)?.percent ?? null;
 }
 
 function formatFileSize(bytes: number): string {
@@ -182,6 +272,7 @@ export interface IssueDetailViewProps {
   connectionName?: string;
   issue: IssueDto;
   comments: CommentDto[];
+  worklogs?: WorklogDto[];
   loading: boolean;
   error: string | null;
   baseUrl?: string;
@@ -196,10 +287,28 @@ export interface IssueDetailViewProps {
  */
 export function IssueDetailView(props: IssueDetailViewProps) {
   const { ctx, connectionName, issue, comments, loading, error, baseUrl, onBack, onRefresh } = props;
+  const worklogs = props.worklogs ?? [];
   const browseUrl = buildIssueBrowseUrl(baseUrl, issue.key);
   const attachments = issue.attachments ?? [];
   const fieldEntries = Object.values(issue.fields ?? {});
   const descriptionHtml = renderJiraWikiToSafeHtml(issue.description ?? '', attachments);
+  const timeTracking = issue.timeTracking;
+  const showTimeTracking = hasTimeTracking(timeTracking);
+  const progress = describeTimeTrackingProgress(timeTracking);
+  const timeTrackingSummary =
+    [
+      timeTracking?.timeSpent ? `已登记 ${timeTracking.timeSpent}` : null,
+      timeTracking?.remainingEstimate ? `剩余 ${timeTracking.remainingEstimate}` : null,
+    ]
+      .filter(Boolean)
+      .join(' · ') ||
+    (timeTracking?.originalEstimate ? `原估 ${timeTracking.originalEstimate}` : undefined);
+  const worklogSummary =
+    worklogs.length === 0
+      ? '无工作日志'
+      : timeTracking?.timeSpent
+        ? `${worklogs.length} 条 · 共 ${timeTracking.timeSpent}`
+        : `${worklogs.length} 条`;
 
   const [keyCopied, setKeyCopied] = useState(false);
   const keyCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -412,6 +521,75 @@ export function IssueDetailView(props: IssueDetailViewProps) {
           </div>
         </DetailFoldSection>
 
+        {showTimeTracking && timeTracking && (
+          <DetailFoldSection
+            title="时间跟踪"
+            summary={timeTrackingSummary}
+            defaultOpen
+            dataAttr="data-dsh-jira-panel-timetracking"
+          >
+            <div className="jira_timeTrackGrid">
+              <div className="jira_metaCell">
+                <span className="jira_metaLabel">原始预估</span>
+                <span className="jira_metaValue jira_mono">
+                  {timeTracking.originalEstimate || '—'}
+                </span>
+              </div>
+              <div className="jira_metaCell">
+                <span className="jira_metaLabel">已登记</span>
+                <span className="jira_metaValue jira_mono">
+                  {timeTracking.timeSpent || '—'}
+                </span>
+              </div>
+              <div className="jira_metaCell">
+                <span className="jira_metaLabel">剩余预估</span>
+                <span className="jira_metaValue jira_mono">
+                  {timeTracking.remainingEstimate || '—'}
+                </span>
+              </div>
+            </div>
+            {progress !== null && (
+              <div className="jira_timeTrackProgressRow">
+                <div
+                  className="jira_timeTrackBar"
+                  role="progressbar"
+                  aria-valuenow={progress.percent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <div
+                    className={
+                      progress.status === 'complete'
+                        ? 'jira_timeTrackFill jira_timeTrackFillDone'
+                        : 'jira_timeTrackFill'
+                    }
+                    style={{ width: `${progress.baseWidthPct}%` }}
+                  />
+                  {progress.overWidthPct > 0 && (
+                    <div
+                      className="jira_timeTrackFillOver"
+                      style={{ width: `${progress.overWidthPct}%` }}
+                    />
+                  )}
+                </div>
+                <span
+                  className={
+                    progress.status === 'over'
+                      ? 'jira_mono jira_timeTrackPct jira_timeTrackPctOver'
+                      : progress.status === 'complete'
+                        ? 'jira_mono jira_timeTrackPct jira_timeTrackPctDone'
+                        : 'jira_muted jira_mono jira_timeTrackPct'
+                  }
+                >
+                  {progress.status === 'over' && progress.overLabel
+                    ? `${progress.percent}% · 超出 ${progress.overLabel}`
+                    : `${progress.percent}%`}
+                </span>
+              </div>
+            )}
+          </DetailFoldSection>
+        )}
+
         <DetailFoldSection
           title="描述"
           summary={descriptionHtml ? undefined : '无描述'}
@@ -527,6 +705,42 @@ export function IssueDetailView(props: IssueDetailViewProps) {
             </ul>
           </DetailFoldSection>
         )}
+
+        <DetailFoldSection
+          title="工作日志"
+          summary={worklogSummary}
+          defaultOpen={false}
+          dataAttr="data-dsh-jira-panel-worklogs"
+        >
+          {worklogs.length === 0 ? (
+            <div className="jira_muted">暂无工作日志</div>
+          ) : (
+            <div className="jira_worklogList">
+              {worklogs.map((wl) => {
+                const commentHtml = wl.comment
+                  ? renderJiraWikiToSafeHtml(wl.comment, attachments)
+                  : '';
+                return (
+                  <article key={wl.id} className="jira_worklogCard">
+                    <div className="jira_worklogMeta">
+                      <div className="jira_worklogAuthorRow">
+                        <strong>{wl.author?.displayName ?? '未知用户'}</strong>
+                        <span className="jira_badge jira_mono">{wl.timeSpent}</span>
+                      </div>
+                      <span className="jira_muted jira_mono">{formatDateTime(wl.started)}</span>
+                    </div>
+                    {commentHtml && (
+                      <div
+                        className="jira_wiki"
+                        dangerouslySetInnerHTML={{ __html: commentHtml }}
+                      />
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </DetailFoldSection>
 
         <DetailFoldSection
           title="评论"

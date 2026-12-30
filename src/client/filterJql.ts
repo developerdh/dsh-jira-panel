@@ -18,6 +18,14 @@ export const DEFAULT_ISSUE_FILTER: IssueListFilter = {
   assignees: [],
 };
 
+/** Default filter for the top-level Issues tab: show issues assigned to the current user. */
+export const ISSUES_TAB_DEFAULT_FILTER: IssueListFilter = {
+  keyword: '',
+  statuses: [],
+  issueTypes: [],
+  assignees: ['me'],
+};
+
 const ISSUE_KEY_RE = /^[A-Za-z][A-Za-z0-9_]*-\d+$/;
 const NUMERIC_ID_RE = /^\d+$/;
 const CONTROL_CHARS_RE = /[\x00-\x1f\x7f]/g;

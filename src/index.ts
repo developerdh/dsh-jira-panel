@@ -6,6 +6,7 @@ import { createJiraCore } from '@jira-bridge/core';
 import {
   DEFAULT_PANEL_WIDTH,
   DEFAULT_REFRESH_INTERVAL_MS,
+  DEFAULT_WORKSPACE_CACHE_SIZE,
   type JiraShellConnection,
   type PanelDisplayConfig,
   type WorkspaceBindingMap,
@@ -70,6 +71,7 @@ export const Config: Schema<ConfigShape> = Schema.object({
   panel: Schema.object({
     defaultWidth: Schema.number().default(DEFAULT_PANEL_WIDTH),
     refreshIntervalMs: Schema.number().default(DEFAULT_REFRESH_INTERVAL_MS),
+    workspaceCacheSize: Schema.number().default(DEFAULT_WORKSPACE_CACHE_SIZE),
   }),
 });
 

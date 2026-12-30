@@ -63,7 +63,12 @@ export function SettingsCard(props: SettingsCardProps) {
 
   const [defaultWidth, setDefaultWidth] = useState(560);
   const [refreshIntervalMs, setRefreshIntervalMs] = useState(15_000);
-  const [savedPanel, setSavedPanel] = useState({ defaultWidth: 560, refreshIntervalMs: 15_000 });
+  const [workspaceCacheSize, setWorkspaceCacheSize] = useState(3);
+  const [savedPanel, setSavedPanel] = useState({
+    defaultWidth: 560,
+    refreshIntervalMs: 15_000,
+    workspaceCacheSize: 3,
+  });
   const [bindings, setBindings] = useState<Record<string, WorkspaceBinding>>({});
   const [workspaceNames, setWorkspaceNames] = useState<Record<string, string>>({});
   const [workspaces, setWorkspaces] = useState<WorkspaceOptionDto[]>([]);
@@ -141,9 +146,15 @@ export function SettingsCard(props: SettingsCardProps) {
             }
           }
         }
+        const cacheSize = s.panel.workspaceCacheSize ?? 3;
         setDefaultWidth(s.panel.defaultWidth);
         setRefreshIntervalMs(s.panel.refreshIntervalMs);
-        setSavedPanel({ ...s.panel });
+        setWorkspaceCacheSize(cacheSize);
+        setSavedPanel({
+          defaultWidth: s.panel.defaultWidth,
+          refreshIntervalMs: s.panel.refreshIntervalMs,
+          workspaceCacheSize: cacheSize,
+        });
         setBindings(b.bindings);
         setWorkspaceNames(b.workspaceNames ?? {});
         const apiSupported = Array.isArray(b.workspaces);
@@ -167,7 +178,8 @@ export function SettingsCard(props: SettingsCardProps) {
 
   const panelDirty =
     Number(defaultWidth) !== savedPanel.defaultWidth ||
-    Number(refreshIntervalMs) !== savedPanel.refreshIntervalMs;
+    Number(refreshIntervalMs) !== savedPanel.refreshIntervalMs ||
+    Number(workspaceCacheSize) !== savedPanel.workspaceCacheSize;
 
   const handleSaveSettings = async (section: 'conn' | 'panel') => {
     const setNotice = section === 'conn' ? setConnNotice : setPanelNotice;
@@ -192,6 +204,7 @@ export function SettingsCard(props: SettingsCardProps) {
             panel: {
               defaultWidth: Number(defaultWidth),
               refreshIntervalMs: Number(refreshIntervalMs),
+              workspaceCacheSize: Number(workspaceCacheSize),
             },
           }
         : {
@@ -199,6 +212,7 @@ export function SettingsCard(props: SettingsCardProps) {
             panel: {
               defaultWidth: Number(defaultWidth),
               refreshIntervalMs: Number(refreshIntervalMs),
+              workspaceCacheSize: Number(workspaceCacheSize),
             },
           };
 
@@ -230,7 +244,11 @@ export function SettingsCard(props: SettingsCardProps) {
       } else {
         await saveSettings(payload);
       }
-      setSavedPanel({ ...payload.panel });
+      setSavedPanel({
+        defaultWidth: payload.panel.defaultWidth,
+        refreshIntervalMs: payload.panel.refreshIntervalMs,
+        workspaceCacheSize: payload.panel.workspaceCacheSize ?? 3,
+      });
       setNotice({ text: section === 'conn' ? '设置已保存' : '配置已保存' });
     } catch (err) {
       setNotice({
@@ -371,7 +389,7 @@ export function SettingsCard(props: SettingsCardProps) {
   const connSummary = connUrl.trim()
     ? `1 个连接 · 默认 ${connName.trim() || 'default'}`
     : '尚未配置连接';
-  const panelSummary = `默认宽 ${savedPanel.defaultWidth}px · 刷新 ${Math.round(savedPanel.refreshIntervalMs / 1000)}s`;
+  const panelSummary = `默认宽 ${savedPanel.defaultWidth}px · 刷新 ${Math.round(savedPanel.refreshIntervalMs / 1000)}s · 缓存 ${savedPanel.workspaceCacheSize} 个工作区`;
 
   return (
     <div className="jira_settingsCard" data-dsh-jira-panel-settings="">
@@ -537,6 +555,27 @@ export function SettingsCard(props: SettingsCardProps) {
                     disabled={busy}
                   />
                   <span className="jira_unit">ms</span>
+                </div>
+              </div>
+              <div className="jira_field">
+                <label
+                  htmlFor="jira-panel-cache-size"
+                  title="跨工作区切换时最多保留的面板实例数（LRU，1~8，设为 1 仅保留当前工作区）"
+                >
+                  工作区缓存数
+                </label>
+                <div className="jira_inputRow">
+                  <input
+                    id="jira-panel-cache-size"
+                    type="number"
+                    min={1}
+                    max={8}
+                    step={1}
+                    value={workspaceCacheSize}
+                    onChange={(e) => setWorkspaceCacheSize(Number(e.target.value))}
+                    disabled={busy}
+                  />
+                  <span className="jira_unit">个</span>
                 </div>
               </div>
             </div>
