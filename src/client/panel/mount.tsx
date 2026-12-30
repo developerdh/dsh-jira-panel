@@ -138,11 +138,11 @@ function createPersistentPanelHost(ctx: ClientContext): PersistentPanelHost | nu
   const captureScrolls = () => {
     savedScrolls.clear();
     const nodes = portalHost.querySelectorAll<HTMLElement>(SCROLL_CONTAINER_SELECTOR);
-    for (const el of nodes) {
+    nodes.forEach((el) => {
       if (el.scrollTop > 0 || el.scrollLeft > 0) {
         savedScrolls.set(el, { top: el.scrollTop, left: el.scrollLeft });
       }
-    }
+    });
   };
 
   const restoreScrolls = () => {
