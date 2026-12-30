@@ -5,12 +5,13 @@ dsh 插件壳仅依赖 `@jira-bridge/core`，负责 dsh 运行时接入、工作
 ## host 侧接入
 
 - `dsh.plugin.json`：独立 id `dsh-external/dsh-jira-panel`；`main` 指向 host 产物，`client.main` 指向 client 产物；`contributes.tools` 为空，工具由运行时动态注册。
-- host 入口注入 `tools`、`credentials`、`webServer`、`sessions`、`workspaceRegistry`、`agents` 等必要服务，构造 core 实例（`createJiraCore`）并注入 `CredentialsProvider`、`ConfigStore`、`Logger`（属于实现 core port，不构成反向包依赖）。
+- host 入口注入 `tools`、`credentials`、`webServer`、`sessions`、`workspaceRegistry` 等必要服务，构造 core 实例（`createJiraCore`）并注入 `CredentialsProvider`、`ConfigStore`、`Logger`（属于实现 core port，不构成反向包依赖）。
 - `ConfigStore` 实现：`getConnection(name)` / `listConnections()` 把壳 `connections[]` 的 `url` 映射为 core `JiraConnectionConfig.baseUrl`（`apiVersion`/`deploymentMode` 透传预留字段，默认 `timeoutMs` 30000），`getDefaultConnectionName()` 返回 `defaultConnection`；不返回凭据明文。
-- **注册 core 17 个工具进 dsh 运行时**：host 从 core `ToolRegistry` 取全部 17 个 `ToolDefinition`（`ToolSelectionPolicy` 为 `{ mode: 'all' }`，固定全量），以 `definition.name` / `description` / `inputSchema`（规范 JSON Schema）逐个调用宿主 `tools.register`；校验与 3 个 `jira_panel_*` 工具不重名。每个工具 handler 调用 `definition.execute(args, ctx)`，`ctx` 传入默认连接（`defaultConnection`）作为 `CoreContext.connectionName`；工具入参的 `connection` 由 core 按优先级解析；凭据经壳 `CredentialsProvider` 由 `authRef` 解析为 `JiraCredential`。`ToolResult` 直接映射宿主工具结果（`ok:false` 返回结构化错误 `{ code, message, detail? }`）。
-- **停用/重载清理**：插件停用或重载时注销 host 注册的 17 个 core 工具与 3 个绑定工具，并释放 core 实例；不得残留同名工具（C-04）。
-- HTTP 路由：注册 `/jira/api` 前缀，全部统一 POST；响应统一信封 `{ ok: true, value }` / `{ ok: false, error: { code, message, detail? } }`，HTTP 状态恒为 200；client 侧经 `callApi` 走该通道，不在浏览器端直接 import host 运行时模块。
-- 成功执行任一 core 写工具（`jira_add_comment`、`jira_transition_issue`、`jira_assign_issue`）后，host 递增面板刷新令牌并通知 client 立即刷新（失败不触发）；绑定工具写入成功后同样递增刷新令牌。通知通道以宿主实测能力为准，若宿主不支持推送则降级为轻量 `refreshToken` 探测轮询。
+- `CredentialsProvider` 实现：解析前二次校验 `authRef === credentialRefOf(conn.name)`，并在返回的 `JiraCredential` 中附带 `boundBaseUrl: conn.url` 供 core 执行跨实例凭据隔离校验。
+- **注册 core 19 个工具进 dsh 运行时**：host 从 core `ToolRegistry` 取全部 19 个 `ToolDefinition`（`ToolSelectionPolicy` 为 `{ mode: 'all' }`，固定全量），以 `definition.name` / `description` / `inputSchema`（规范 JSON Schema）逐个调用宿主 `tools.register`；校验与 3 个 `jira_panel_*` 工具不重名。每个工具 handler 调用 `definition.execute(args, ctx)`，`ctx` 传入默认连接（`defaultConnection`）作为 `CoreContext.connectionName`；工具入参的 `connection` 由 core 按优先级解析；凭据经壳 `CredentialsProvider` 由 `authRef` 解析为 `JiraCredential`。`ToolResult` 直接映射宿主工具结果（`ok:false` 返回结构化错误 `{ code, message, detail? }`）。
+- **停用/重载清理**：插件停用或重载时注销 host 注册的 19 个 core 工具与 3 个绑定工具，并释放 core 实例；不得残留同名工具（C-04）。
+- HTTP 路由：注册 `/jira/api` 前缀并显式声明 `auth: 'required'`，透传宿主 `peer`；入口统一执行 owner Peer 校验（非 `owner` 返回 HTTP `403` + `Cache-Control: no-store`）、同源纵深校验（拒绝 `Sec-Fetch-Site: cross-site` 与跨 authority `Origin`/`Referer`，返回 HTTP `403` + `Cache-Control: no-store`）与 `Content-Type: application/json` 校验（否则返回 HTTP `415` + `Cache-Control: no-store`）。通过准入后全部统一 POST、响应统一信封 `{ ok: true, value }` / `{ ok: false, error: { code, message, detail? } }`，常规请求与业务错误保持 HTTP 200；client 侧经 `callApi` 走该通道（并将宿主返回的纯文本 `401`/`403`/`503` 映射为结构化 `JiraApiClientError`），不在浏览器端直接 import host 运行时模块。
+- 成功执行任一 core 写工具（`jira_add_comment`、`jira_add_worklog`、`jira_transition_issue`、`jira_assign_issue`）后，host 递增面板刷新令牌并通知 client 立即刷新（失败不触发）；绑定工具写入成功后同样递增刷新令牌。通知通道以宿主实测能力为准，若宿主不支持推送则降级为轻量 `refreshToken` 探测轮询。
 - token 经 `ctx.credentials` 的 credential-ref 管理，不进 Config 与日志。
 
 ## client 侧接入
@@ -66,21 +67,22 @@ type WorkspaceBindingMap = Record<string, WorkspaceBinding>;  // workspaceId -> 
 
 ### host/client 路由
 
-`/jira/api/*` 全部统一 POST；响应统一信封 `{ ok: true, value }` / `{ ok: false, error: { code, message, detail? } }`，HTTP 状态恒为 200（错误码见随 core 包发布的 `core-contract.md`）。
+`/jira/api/*` 前缀路由显式声明 `auth: 'required'`，并在入口执行三层防护（宿主准入 + owner Peer 校验 + 全路由同源/`Content-Type: application/json` 校验）；准入/安全拒绝返回 HTTP `401`/`403`/`415`/`503`（带 `Cache-Control: no-store`）。通过入口校验后全部统一 POST、响应统一信封 `{ ok: true, value }` / `{ ok: false, error: { code, message, detail? } }`，常规业务请求与业务错误保持 HTTP 200（错误码见随 core 包发布的 `core-contract.md`）。
 
-**`sessionId` 语义与适用范围**：壳路由的 `sessionId` 是 **dsh 宿主会话标识**（用于 `ctx.sessions.get(sessionId)` 解析当前工作区），与 MCP 的 `Mcp-Session-Id` 无任何关系、不可混用。仅需要解析当前工作区的路由才强制要求 `sessionId`（统一放在 POST JSON body 顶层字段 `sessionId: string`，缺失或 `ctx.sessions.get(sessionId)` 不存在时返回 `validation`）；现有 18 条路由（配置、绑定、连接元数据与显式参数查询）均不要求 `sessionId`（允许全局设置页与插件管理页在无会话上下文时正常调用 `project.list`、`myself` 等接口）。
+**`sessionId` 语义与适用范围**：壳路由的 `sessionId` 是 **dsh 宿主会话标识**（用于解析当前工作区），与 MCP 的 `Mcp-Session-Id` 无任何关系、不可混用。全部 21 条路由中，仅 `workspace.current` 强制要求 POST JSON body 顶层字段 `sessionId: string`（缺失或不存在时返回 `validation`）；其余 20 条路由（配置、绑定、连接元数据、显式参数查询与 `refresh.status`）均豁免 `sessionId`（允许全局设置页与插件管理页在无会话上下文时正常调用 `project.list`、`myself` 等接口）。
 
 | 路由 | `sessionId` | 请求体 payload | `value` |
 |---|---|---|---|
 | `/jira/api/settings.get` | 不需要 | `{}` | `{ connections, defaultConnection, panel }` |
 | `/jira/api/settings.update` | 不需要 | `{ connections, defaultConnection, panel }`（原子更新这三项，**不含 `workspaceBindings`**） | `{ connections, defaultConnection, panel }` |
-| `/jira/api/bindings.get` | 不需要 | `{}` | `{ bindings: Record<workspaceId, WorkspaceBinding> }` |
+| `/jira/api/bindings.get` | 不需要 | `{}` | `{ bindings, workspaceNames, workspaces }` |
 | `/jira/api/bindings.update` | 不需要 | `{ workspaceId: string, binding: WorkspaceBinding \| null }`（`null` 解绑，按 `workspaceId` 合并） | `{ workspaceId, binding }` |
 | `/jira/api/query.search` | 不需要 | `{ scope: JiraQueryScope, startAt?, maxResults?, fields?: string[], connection? }` | `Page<Issue>` |
 | `/jira/api/issue.get` | 不需要 | `{ key: string, fields?: string[], connection? }` | `Issue` |
 | `/jira/api/issue.comment.list` | 不需要 | `{ key: string, connection? }` | `Comment[]` |
+| `/jira/api/issue.worklog.list` | 不需要 | `{ key: string, connection? }` | `Worklog[]` |
 | `/jira/api/user.search` | 不需要 | `{ query: string, maxResults?: number, connection? }` | `User[]` |
-| `/jira/api/myself` | 不需要 | `{ connection? }` | `User` |
+| `/jira/api/myself` | 不需要 | `{ connection?, inline?: { name?, url, timeoutMs?, token? } }`（`inline` 省略 `token` 时须命中同名已保存连接且归一化 URL 一致） | `User` |
 | `/jira/api/project.list` | 不需要 | `{ connection? }` | `Project[]` |
 | `/jira/api/status.list` | 不需要 | `{ projectKey?: string, connection? }` | `Status[]` |
 | `/jira/api/field.list` | 不需要 | `{ connection? }` | `Field[]` |
@@ -90,14 +92,16 @@ type WorkspaceBindingMap = Record<string, WorkspaceBinding>;  // workspaceId -> 
 | `/jira/api/version.list` | 不需要 | `{ projectKey: string, status?: 'unreleased' \| 'released' \| 'archived' \| 'all', startAt?: number, maxResults?: number, connection? }` | `Page<ProjectVersion>` |
 | `/jira/api/version.counts` | 不需要 | `{ versionId: string, connection? }` | `VersionIssueCounts` |
 | `/jira/api/activity.list` | 不需要 | `{ scope: JiraQueryScope, startAt?, maxIssues?, maxEvents?, types?, connection? }` | `ActivityPage` |
+| `/jira/api/workspace.current` | **必填** | `{ sessionId: string }` | `{ workspaceId, workspaceName, binding, refreshToken }` |
+| `/jira/api/refresh.status` | 不需要 | `{}` | `{ refreshToken }` |
 
-写操作（评论、流转、指派）由 AI agent 经已注册的 core 工具执行，不设面板 host 写路由。
+写操作（评论、工作日志、流转、指派）由 AI agent 经已注册的 core 工具执行，不设面板 host 写路由。
 
 ### Config 字段类型与默认值
 
 | 字段 | 类型 | 默认值 / 校验 |
 |---|---|---|
-| `connections` | `Array<{ name, url, authRef, timeoutMs, deploymentMode?, apiVersion? }>` | `[]`；`name` 匹配 `^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$` 且大小写不敏感唯一；`url` 匹配 `^https?://.+`；`timeoutMs` 默认 30000（1000~120000）；`deploymentMode`/`apiVersion` 首期保留不暴露；UI 首期只呈现单连接；经 `ConfigStore` 映射为 core `baseUrl` |
+| `connections` | `Array<{ name, url, authRef, timeoutMs, deploymentMode?, apiVersion? }>` | `[]`；`name` 匹配 `^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$` 且大小写不敏感唯一；`url` 匹配 `^https?://.+`；`authRef` 省略或留空时派生 `JIRA_TOKEN_<NAME>`，显式传入非空值必须严格等于 `credentialRefOf(name)`；`timeoutMs` 默认 30000（1000~120000）；`deploymentMode`/`apiVersion` 首期保留不暴露；UI 首期只呈现单连接；经 `ConfigStore` 映射为 core `baseUrl` |
 | `defaultConnection` | `string \| undefined` | `connections` 为空时允许 `undefined` / `""`；非空时默认第一个连接名且必须存在于 `connections`（大小写不敏感） |
 | `workspaceBindings` | `Record<workspaceId, { projectKey?: string; jql?: string }>` | `{}`；`projectKey` 与 `jql` 互斥且至少一个必填；写入经 core `normalizeScope` 校验，按 `workspaceId` 合并，孤儿绑定保留；仅经 `bindings.update` 写入 |
 | `panel.defaultWidth` | `number` | 560（360~960） |

@@ -1,6 +1,6 @@
 # DSH 宿主实测事实基线
 
-本文件记录 `dsh-jira-panel` 针对 DSH `^0.2.0-rc.2 || ^0.3.0-rc.1 || ^0.4.0-rc.1` 核验的宿主 API 签名、槽位约定、刷新机制与构建产物规范。行为契约以 `openspec/` 与随 `@jira-bridge/core` 发布的规范文件为准。
+本文件记录 `dsh-jira-panel` 针对 DSH `^0.3.0-rc.1 || ^0.4.0-rc.1` 核验的宿主 API 签名、槽位约定、刷新机制与构建产物规范。行为契约以 `openspec/` 与随 `@jira-bridge/core` 发布的规范文件为准。
 
 ---
 
@@ -74,7 +74,7 @@
 ## 2. 宿主工具注册/注销 API 与执行上下文
 
 - **工具定义**：使用 `@deepseek-ai/dsh-tools` 的 `defineTool({ name, description, parameters, output: { schema: { type: 'json', description }, render: (_args, value) => [{ type: 'text', text }] }, execute(args, exec) })`。
-- **注册与注销生命周期（关键事实）**：`ctx.tools.register(tool)` 返回 disposer，**同层重复注册直接报错且不随 fiber 自动清理**；必须把 17 个 core 工具 + 3 个 `jira_panel_*` 绑定工具的全部 disposer 收进 `ctx.effect(...)`，停用或重载时逆序注销（C-04）。
+- **注册与注销生命周期（关键事实）**：`ctx.tools.register(tool)` 返回 disposer，**同层重复注册直接报错且不随 fiber 自动清理**；必须把 19 个 core 工具 + 3 个 `jira_panel_*` 绑定工具的全部 disposer 收进 `ctx.effect(...)`，停用或重载时逆序注销（C-04）。
 - **调用方会话上下文（关键事实）**：`execute(args, exec: ToolRunContext)` 的第二参携带 **`exec.agent?.id`**，即调用方 dsh `sessionId`；AI 绑定工具据此执行两级工作区解析。
 - **lossless-JSON 返回值约束（关键事实）**：`dsh-tools` 对 `execute` 返回值执行 `snapshotJsonValue` 校验，任何 `undefined`（对象属性值为 `undefined` 或 `void` 工具返回 `undefined`）都会抛 `value is not lossless JSON`。所有工具返回值须经统一 `asJson` 收口（对象剔除 `undefined` 键，根 `undefined` 归一为 `null` 或非空 JSON 对象）。
 
@@ -92,15 +92,16 @@
       ctx.webServer.register({
         kind: 'prefix',
         path: '/jira/api',
-        handler: (req, res) => handleRequest(req, res),
+        auth: 'required',
+        handler: (req, res, peer) => handleRequest(req, res, peer),
       }),
     'dsh-jira-panel: /jira/api routes',
   )
   ```
-  - 同样必须经 `ctx.effect` 托管 disposer，否则重载会抛 `duplicate prefix route "/jira/api"`。
+  - 必须显式声明 `auth: 'required'` 并透传 `peer`（DSH `0.3.x`/`0.4.x` 宿主 `webserver/authorize` 在未登录或跨站时直接返回纯文本 `401`/`403`/`503` + `Cache-Control: no-store`）；同样必须经 `ctx.effect` 托管 disposer，否则重载会抛 `duplicate prefix route "/jira/api"`。
 - **Host 凭据**：`credentialRef(ref)`（`@deepseek-ai/dsh-credentials`）；ref 名按 `JIRA_TOKEN_<NAME>` 派生（连接名大写、`-` → `_`）；读明文用 `await ctx.credentials.resolve(credentialRef(ref))`（取 `.value`），判状态用 `await ctx.credentials.describe(credentialRef(ref))`（返回 `{ configured, source?, writable }`）。
 - **Client 凭据**：`ctx.remote.credentials.{ describe(refs), set(ref, value), unset(ref) }`，返回 `RemoteResult<T>`（`{ ok, value?, error? }`）。
-  - **延后迁移备忘（Cordis 分隔符）**：客户端 `inject` 当前保留 `'remote.credentials'`（`.` 分隔符）以兼容 DSH `0.2.x` / `0.3.x`（DSH `0.4.0-rc.1` 保持对 `.` 历史写法的兼容）；待后续版本放弃 `0.2.x` / `0.3.x` 兼容时，统一迁移至 Cordis `:` 分隔符写法（`'remote:credentials'`）。
+  - **延后迁移备忘（Cordis 分隔符）**：客户端 `inject` 当前保留 `'remote.credentials'`（`.` 分隔符）以兼容 DSH `0.3.x`（DSH `0.4.0-rc.1` 保持对 `.` 历史写法的兼容）；待后续版本放弃 `0.3.x` 兼容时，统一迁移至 Cordis `:` 分隔符写法（`'remote:credentials'`）。
 - **Client 当前会话源**：DSH 0.2 起 `ctx.sessions.list.current` 已删除；官方唯一当前会话出口为 **`ctx.sidebarRight.mounted`**（`ObservableSnapshot<string | undefined>`，React 通过 `useSyncExternalStore` 订阅），并配合根级 `trackCurrentSession` 记忆最近有效会话 id，在 `main` 启动器短暂激活时兜底回退。
 - **Host 工作区两级解析（适配 DSH 0.4+ 多目录工作区与 0.2/0.3 旧版）**：
   1. 会话归属索引（优先）：遍历 `ctx.workspaceRegistry.list()` 查找 `ws.sessionIds?.includes(sessionId)`（基于持久会话头投影，不依赖会话已在内存加载；在 0.4+ 多目录或共享目录场景下精确定位会话归属工作区，不被目录顺序首项误匹配）；
@@ -147,8 +148,8 @@
   ```
 - **包元数据（`package.json` & `.npmrc`）**：
   - `"type": "module"`、`"main": "lib/index.js"`、`"exports": { ".": "./lib/index.js", "./client": "./lib/client.js", "./package.json": "./package.json" }`；
-  - `engines.dsh` 与 6 个必需 `@deepseek-ai/dsh-*` `peerDependencies`（不含未使用的 `@deepseek-ai/dsh-llm`）统一兼容 DSH `^0.2.0-rc.2 || ^0.3.0-rc.1 || ^0.4.0-rc.1`，React 兼容 `^18.0.0 || ^19.0.0`；
-  - `dependencies` 精确依赖 `@jira-bridge/core` `0.1.1` 与 `@deepseek-ai/schemastery`；
+  - `engines.dsh` 与 6 个必需 `@deepseek-ai/dsh-*` `peerDependencies`（不含未使用的 `@deepseek-ai/dsh-llm`）统一兼容 DSH `^0.3.0-rc.1 || ^0.4.0-rc.1`（确保支持 HTTP 路由准入），React 兼容 `^18.0.0 || ^19.0.0`；
+  - `dependencies` 精确依赖 `@jira-bridge/core` `0.1.2` 与 `@deepseek-ai/schemastery`；
   - `dsh.bundle.patch: "./cordis.patch.yml"`，`dsh.client: { platform: "web", inject: [...], external: ["react", "react-dom", "react/jsx-runtime", "react-dom/client"] }`；
   - `.npmrc` 配置 `auto-install-peers=true`；Client 侧宿主类型按公开 `.d.ts` 最小面本地镜像（避免拉起完整宿主依赖图）。
 - **Host 构建**：`tsup` 编译 `src/index.ts` → `lib/index.js`（Node ESM，保持 Cordis/Schemastery/React external）。

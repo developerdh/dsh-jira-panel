@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { checkShellBoundary } from '../scripts/check-boundary.mjs';
 import { checkCoreContractSync } from '../scripts/check-contract.mjs';
+import { callApi, JiraApiClientError } from '../src/client/api.js';
 import { createRequestChannel } from '../src/client/panel/requestGuard.js';
 import type { PanelQueryContext } from '../src/client/panel/tabs.js';
 import {
@@ -551,5 +552,83 @@ describe('client race protection, write watcher, slots & boundary checks (Tasks 
     const contract = await checkCoreContractSync();
     expect(contract.warnings).toEqual([]);
     expect(contract.installedVersion).toBe('0.1.2');
+  });
+
+  it('normalizes non-2xx plain-text host rejections and JSON error envelopes in callApi (Task 3.4)', async () => {
+    const originalFetch = globalThis.fetch;
+    try {
+      // Plain-text 401 unauthorized
+      globalThis.fetch = vi.fn(async () =>
+        new Response('unauthorized', {
+          status: 401,
+          headers: { 'content-type': 'text/plain; charset=utf-8' },
+        }),
+      ) as unknown as typeof fetch;
+      await expect(callApi('settings.get')).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof JiraApiClientError &&
+          err.code === 'unauthorized' &&
+          err.message.includes('401') &&
+          err.message.includes('unauthorized'),
+      );
+
+      // Plain-text 403 forbidden
+      globalThis.fetch = vi.fn(async () =>
+        new Response('forbidden', {
+          status: 403,
+          headers: { 'content-type': 'text/plain' },
+        }),
+      ) as unknown as typeof fetch;
+      await expect(callApi('settings.get')).rejects.toSatisfy(
+        (err: unknown) => err instanceof JiraApiClientError && err.code === 'forbidden',
+      );
+
+      // Plain-text 503 authentication unavailable
+      globalThis.fetch = vi.fn(async () =>
+        new Response('authentication unavailable', {
+          status: 503,
+          headers: { 'content-type': 'text/plain' },
+        }),
+      ) as unknown as typeof fetch;
+      await expect(callApi('settings.get')).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof JiraApiClientError &&
+          err.code === 'network' &&
+          err.message.includes('authentication unavailable'),
+      );
+
+      // Plain-text 500 -> internal
+      globalThis.fetch = vi.fn(async () =>
+        new Response('internal failure', {
+          status: 500,
+          headers: { 'content-type': 'text/plain' },
+        }),
+      ) as unknown as typeof fetch;
+      await expect(callApi('settings.get')).rejects.toSatisfy(
+        (err: unknown) => err instanceof JiraApiClientError && err.code === 'internal',
+      );
+
+      // Non-2xx JSON error envelope (e.g. plugin 403 forbidden / 415 validation)
+      globalThis.fetch = vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            ok: false,
+            error: { code: 'validation', message: 'Content-Type 必须为 application/json' },
+          }),
+          {
+            status: 415,
+            headers: { 'content-type': 'application/json; charset=utf-8' },
+          },
+        ),
+      ) as unknown as typeof fetch;
+      await expect(callApi('settings.get')).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof JiraApiClientError &&
+          err.code === 'validation' &&
+          err.message === 'Content-Type 必须为 application/json',
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

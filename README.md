@@ -32,7 +32,7 @@
 
 前置要求：
 - Node.js ≥ 22.0.0、pnpm ≥ 10.0.0（仅本地构建时需要）
-- DeepSeek Harness（dsh）`^0.2.0-rc.2 || ^0.3.0-rc.1 || ^0.4.0-rc.1`（web profile）
+- DeepSeek Harness（dsh）`^0.3.0-rc.1 || ^0.4.0-rc.1`（web profile，需支持 HTTP 路由准入）
 - Jira Data Center（已针对 v8.21.0 REST API v2 验证）及对应项目权限的 Personal Access Token（PAT）
 
 ```sh
@@ -102,6 +102,7 @@ pnpm test             # vitest 单测
 
 | 插件版本 | dsh 版本 | `@jira-bridge/core` | 说明 |
 |---|---|---|---|
+| 0.1.3 | `^0.3.0-rc.1 \|\| ^0.4.0-rc.1` | `0.1.2` | **安全加固（破坏性变更）**：放弃 DSH 0.2.x 兼容；`/jira/api` 显式启用 `auth: 'required'`、owner Peer 校验与全路由同源/`Content-Type` 纵深防护；`authRef` 强绑定 `JIRA_TOKEN_<NAME>` 并落地 `boundBaseUrl`；修复 `myself` inline 跨 URL PAT 外传面；客户端兼容宿主纯文本 `401`/`403`/`503` 响应 |
 | 0.1.2 | `^0.2.0-rc.2 \|\| ^0.3.0-rc.1 \|\| ^0.4.0-rc.1` | `0.1.2` | 新增时间跟踪与工作日志展示及 AI 工具、一键添加到会话、活动日志滚动按钮与 `environment` Mock 脱敏 |
 | 0.1.1 | `^0.2.0-rc.2 \|\| ^0.3.0-rc.1 \|\| ^0.4.0-rc.1` | `0.1.1` | 新增发布版本与活动日志页签、修复版本徽章、17 个核心工具与 18 条路由，兼容 DSH 0.4.x |
 | 0.1.0 | `^0.2.0-rc.2` 或 `^0.3.0-rc.1` | `0.1.0` | 首个公开版本，支持 Jira Data Center v8.21 REST API v2 |

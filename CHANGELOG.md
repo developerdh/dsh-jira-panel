@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-30
+
+### 变更（BREAKING）
+
+- `engines.dsh` 与 `@deepseek-ai/dsh-*` `peerDependencies` 范围收紧为 `^0.3.0-rc.1 || ^0.4.0-rc.1`（放弃 DSH `0.2.x`）。
+- 连接配置 `authRef` 强约束为 `JIRA_TOKEN_<NAME>`（留空自动派生，自定义值将拒绝保存/加载）。
+
+### 安全
+
+- `/jira/api` 路由启用宿主准入（`auth: 'required'`），并校验 `owner` 身份、同源请求头与 `Content-Type: application/json`。
+- `/jira/api/myself` 临时测试未传 `token` 时禁止将已存 PAT 发往未保存的 URL；凭据解析落地 `boundBaseUrl` 跨实例隔离校验。
+
+### 修复
+
+- 客户端兼容宿主返回的纯文本 `401`/`403`/`503` 响应，转为结构化错误而不再报 JSON 解析异常。
+
 ## [0.1.2] - 2026-12-30
 
 ### 新增

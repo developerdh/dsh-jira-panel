@@ -268,6 +268,13 @@ export function credentialRefOf(name: string): string {
   return `JIRA_TOKEN_${name.toUpperCase().replace(/-/g, '_')}`;
 }
 
+function errorCodeForHttpStatus(status: number): string {
+  if (status === 401) return 'unauthorized';
+  if (status === 403) return 'forbidden';
+  if (status === 503) return 'network';
+  return 'internal';
+}
+
 export async function callApi<T>(
   method: string,
   payload: Record<string, unknown> = {},
@@ -279,15 +286,40 @@ export async function callApi<T>(
     body: JSON.stringify(payload),
     signal: options?.signal,
   });
-  const envelope = (await res.json()) as ApiEnvelope<T>;
-  if (!envelope.ok) {
-    throw new JiraApiClientError(
-      envelope.error?.code ?? 'internal',
-      envelope.error?.message ?? `/jira/api/${method} 请求失败`,
-      envelope.error?.detail,
-    );
+
+  const contentType = res.headers?.get?.('content-type') ?? '';
+  const rawText = await res.text();
+
+  if (contentType.toLowerCase().includes('application/json') && rawText.trim().length > 0) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      parsed = undefined;
+    }
+    if (parsed && typeof parsed === 'object' && 'ok' in parsed) {
+      const envelope = parsed as ApiEnvelope<T>;
+      if (!envelope.ok) {
+        throw new JiraApiClientError(
+          envelope.error?.code ?? errorCodeForHttpStatus(res.status),
+          envelope.error?.message ?? `/jira/api/${method} 请求失败`,
+          envelope.error?.detail,
+        );
+      }
+      if (res.ok) {
+        return envelope.value as T;
+      }
+    }
   }
-  return envelope.value as T;
+
+  const trimmed = rawText.trim();
+  throw new JiraApiClientError(
+    errorCodeForHttpStatus(res.status),
+    trimmed
+      ? `/jira/api/${method} 请求失败（HTTP ${res.status}）：${trimmed}`
+      : `/jira/api/${method} 请求失败（HTTP ${res.status}）`,
+    { status: res.status },
+  );
 }
 
 export const fetchSettings = () => callApi<JiraSettingsPayload>('settings.get');

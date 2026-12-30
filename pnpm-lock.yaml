@@ -174,22 +174,22 @@ importers:
         specifier: 4.0.4
         version: 4.0.4
       '@deepseek-ai/dsh-client-ui-slots':
-        specifier: ^0.2.0-rc.2 || ^0.3.0-rc.1 || ^0.4.0-rc.1
+        specifier: ^0.3.0-rc.1 || ^0.4.0-rc.1
         version: 0.3.0-rc.5(@deepseek-ai/cordis@4.0.4)
       '@deepseek-ai/dsh-credentials':
-        specifier: ^0.2.0-rc.2 || ^0.3.0-rc.1 || ^0.4.0-rc.1
+        specifier: ^0.3.0-rc.1 || ^0.4.0-rc.1
         version: 0.3.0-rc.5(@deepseek-ai/cordis@4.0.4)(@deepseek-ai/dsh-launch-environment@0.3.0-rc.5(@deepseek-ai/cordis@4.0.4))
       '@deepseek-ai/dsh-host-webserver':
-        specifier: ^0.2.0-rc.2 || ^0.3.0-rc.1 || ^0.4.0-rc.1
+        specifier: ^0.3.0-rc.1 || ^0.4.0-rc.1
         version: 0.3.0-rc.5(@deepseek-ai/cordis@4.0.4)
       '@deepseek-ai/dsh-session':
-        specifier: ^0.2.0-rc.2 || ^0.3.0-rc.1 || ^0.4.0-rc.1
+        specifier: ^0.3.0-rc.1 || ^0.4.0-rc.1
         version: 0.3.0-rc.5(@deepseek-ai/cordis@4.0.4)(@deepseek-ai/dsh-llm@0.3.0-rc.5(@deepseek-ai/cordis@4.0.4)(@deepseek-ai/dsh-error@0.3.0-rc.5(@deepseek-ai/cordis@4.0.4)))
       '@deepseek-ai/dsh-tools':
-        specifier: ^0.2.0-rc.2 || ^0.3.0-rc.1 || ^0.4.0-rc.1
+        specifier: ^0.3.0-rc.1 || ^0.4.0-rc.1
         version: 0.3.0-rc.5(6172ccda9752d3b84d4856d19d95457c)
       '@deepseek-ai/dsh-util-values':
-        specifier: ^0.2.0-rc.2 || ^0.3.0-rc.1 || ^0.4.0-rc.1
+        specifier: ^0.3.0-rc.1 || ^0.4.0-rc.1
         version: 0.3.0-rc.5(@deepseek-ai/cordis@4.0.4)
       '@deepseek-ai/schemastery':
         specifier: 3.18.4

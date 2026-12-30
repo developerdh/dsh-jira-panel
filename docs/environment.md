@@ -5,7 +5,7 @@
 ## 环境前置
 
 - Node.js 与包管理器：Node >= 22、pnpm >= 10；具体以 `package.json` 的 `engines` 与 `packageManager` 为准。
-- dsh web profile：需支持右侧栏 keyed 槽、全局侧栏入口、设置页分区与插件管理页配置槽位（兼容 `^0.2.0-rc.2 || ^0.3.0-rc.1 || ^0.4.0-rc.1`，由 `engines.dsh` 与最小 `peerDependencies` 共同声明；已核实的宿主槽位与 API 事实见 `docs/reference-facts.md`）。
+- dsh web profile：需支持 HTTP 路由准入、右侧栏 keyed 槽、全局侧栏入口、设置页分区与插件管理页配置槽位（兼容 `^0.3.0-rc.1 || ^0.4.0-rc.1`，由 `engines.dsh` 与最小 `peerDependencies` 共同声明；已核实的宿主槽位与 API 事实见 `docs/reference-facts.md`）。
 - Jira 验证环境：Jira Data Center v8.21.0 实例及具备相应项目权限的 PAT（Bearer 认证）；无实例时仅做界面与契约级验证。
 - 宿主插件隔离：与其它已装 dsh 插件的插件 ID、槽位 key、样式前缀与快捷键保持隔离（C-11）。
 
@@ -24,9 +24,9 @@
 |---|---|
 | 宿主前置实测 | 按「宿主实测前置任务」核对槽位/工具注册/凭据/工作区解析/刷新通知/快捷键，结果落 `docs/reference-facts.md` |
 | 入口安装 | 插件装入目标 dsh profile 后，侧栏页签、全局入口图标、开始页卡片与快捷键 `K`（桌面与 Web 统一 `primary+alt+K`）可用；槽位不可用时该入口不注册并记录 `warn`，其它入口不受影响 |
-| core 工具注册 | host 将 17 个 core 工具与 3 个绑定工具注册进 dsh 运行时且不重名；工具定义与随包 `core-contract.md` 一致；插件停用/重载后注销无残留 |
-| 配置面 | 设置页、插件管理页、面板齿轮三入口同源；连接与凭据引用保存正确（`settings.update` 不含 `workspaceBindings`）；空 `connections` 允许 `defaultConnection` 为空；绑定仅经 `bindings.update` 合并且写入串行化；`deploymentMode?` 预留不暴露 |
-| 路由与会话 | 现有 18 条配置/元数据/显式查询路由均无需 `sessionId`（设置页可直接调 `project.list`/`myself`）；仅需要解析当前工作区的路由必填 POST body 顶层 `sessionId` 并由 host 校验存在；路由 `sessionId` 与 `Mcp-Session-Id` 不混用 |
+| core 工具注册 | host 将 19 个 core 工具与 3 个绑定工具注册进 dsh 运行时且不重名；工具定义与随包 `core-contract.md` 一致；插件停用/重载后注销无残留 |
+| 配置面 | 设置页、插件管理页、面板齿轮三入口同源；连接与凭据引用保存正确（`authRef` 严格等于 `credentialRefOf(name)`、`settings.update` 不含 `workspaceBindings`）；空 `connections` 允许 `defaultConnection` 为空；绑定仅经 `bindings.update` 合并且写入串行化；`deploymentMode?` 预留不暴露 |
+| 路由准入与会话 | `/jira/api` 显式声明 `auth: 'required'`，未登录返回 `401`，非 owner Peer 与跨站/跨源返回 `403`，非 `application/json` 返回 `415`；全部 21 条路由中 20 条配置/元数据/显式查询路由免 `sessionId`（设置页可直接调 `project.list`/`myself`），仅 `workspace.current` 必填 POST body 顶层 `sessionId` 并由 host 校验存在；路由 `sessionId` 与 `Mcp-Session-Id` 不混用 |
 | 工作区绑定 | 切换工作区按绑定刷新；未绑定不查询不展示；面板内联与 AI 绑定工具（`jira_panel_bind`/`jira_panel_get_binding`/`jira_panel_unbind`）写入经 `normalizeScope` 并按 `workspaceId` 合并；无工作区调用返回 `validation` |
 | 面板链路 | Issue 列表字段与状态点着色；只读详情 wiki 白名单渲染（禁 `<img>`）、附件与 Issue 跳转链接（未命中保留纯文本）；轮询不重置内联绑定表单；AI 写工具成功后立即刷新 |
 | 端到端 | 连接真实 DC v8.21.0 实例，核对列表、详情与只读链路；写操作经 AI 工具在 core 侧验证 |

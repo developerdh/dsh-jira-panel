@@ -162,10 +162,21 @@ export function validateConnections(raw: unknown): JiraShellConnection[] {
       );
     }
 
-    const authRef =
-      typeof obj.authRef === 'string' && obj.authRef.trim().length > 0
-        ? obj.authRef.trim()
-        : credentialRefOf(name);
+    const expectedAuthRef = credentialRefOf(name);
+    if (obj.authRef !== undefined && obj.authRef !== null && typeof obj.authRef !== 'string') {
+      throw new JiraBridgeError(
+        'validation',
+        `连接 "${name}" 的 authRef 必须为字符串 "${expectedAuthRef}"（或留空自动派生）`,
+      );
+    }
+    const rawAuthRef = typeof obj.authRef === 'string' ? obj.authRef.trim() : '';
+    if (rawAuthRef.length > 0 && rawAuthRef !== expectedAuthRef) {
+      throw new JiraBridgeError(
+        'validation',
+        `连接 "${name}" 的 authRef 必须为 "${expectedAuthRef}"，不允许引用其它凭据 "${rawAuthRef}"`,
+      );
+    }
+    const authRef = expectedAuthRef;
 
     normalized.push({
       name,

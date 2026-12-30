@@ -49,12 +49,79 @@ export interface ApiEnvelopeError {
 
 export type ApiEnvelope = ApiEnvelopeSuccess | ApiEnvelopeError;
 
+export interface WebRoutePeerLike {
+  readonly principal?: {
+    readonly kind?: string;
+  };
+}
+
 type RouteBody = Record<string, unknown>;
 
-function writeEnvelope(res: ServerResponse, envelope: ApiEnvelope): void {
-  res.statusCode = 200;
+function writeEnvelope(
+  res: ServerResponse,
+  envelope: ApiEnvelope,
+  statusCode = 200,
+  noStore = false,
+): void {
+  res.statusCode = statusCode;
   res.setHeader('content-type', 'application/json; charset=utf-8');
+  if (noStore) {
+    res.setHeader('cache-control', 'no-store');
+  }
   res.end(JSON.stringify(envelope));
+}
+
+function firstHeader(req: IncomingMessage, name: string): string | undefined {
+  const val = req.headers?.[name];
+  if (typeof val === 'string') return val;
+  if (Array.isArray(val) && typeof val[0] === 'string') return val[0];
+  return undefined;
+}
+
+function isSameAuthority(candidateRaw: string, hostHeader: string | undefined): boolean {
+  const trimmedCandidate = candidateRaw.trim();
+  if (!trimmedCandidate || trimmedCandidate.toLowerCase() === 'null') {
+    return false;
+  }
+  const trimmedHost = hostHeader?.trim();
+  if (!trimmedHost) {
+    return false;
+  }
+
+  let candidateUrl: URL;
+  try {
+    candidateUrl = new URL(trimmedCandidate);
+  } catch {
+    return false;
+  }
+  if (candidateUrl.protocol !== 'http:' && candidateUrl.protocol !== 'https:') {
+    return false;
+  }
+
+  let hostUrl: URL;
+  try {
+    hostUrl = new URL(`${candidateUrl.protocol}//${trimmedHost}`);
+  } catch {
+    return false;
+  }
+  if (
+    hostUrl.pathname !== '/' ||
+    hostUrl.search !== '' ||
+    hostUrl.hash !== '' ||
+    hostUrl.username !== '' ||
+    hostUrl.password !== ''
+  ) {
+    return false;
+  }
+
+  return candidateUrl.host === hostUrl.host;
+}
+
+function hasJsonContentType(req: IncomingMessage): boolean {
+  const raw = firstHeader(req, 'content-type');
+  if (!raw) return false;
+  const mediaType = raw.split(';', 1)[0]?.trim().toLowerCase();
+  return mediaType === 'application/json';
 }
 
 function readJsonBody(req: IncomingMessage): Promise<RouteBody> {
@@ -208,10 +275,23 @@ export async function dispatchJiraApi(
               ? raw.token.trim()
               : undefined;
 
-          if (!token && deps.credentials) {
-            const ref = credentialRefOf(validatedConn.name);
-            const resolved = await deps.credentials.resolve(credentialRef(ref));
-            token = resolved?.value;
+          if (!token) {
+            const saved = store
+              .getSettings()
+              .connections.find(
+                (c) => c.name.toLowerCase() === validatedConn.name.toLowerCase(),
+              );
+            if (!saved || normalizeBaseUrl(saved.url) !== validatedConn.baseUrl) {
+              throw new JiraBridgeError(
+                'validation',
+                '测试未保存连接或变更连接地址时，请显式填写 PAT 凭据后再测试',
+              );
+            }
+            if (deps.credentials) {
+              const ref = credentialRefOf(saved.name);
+              const resolved = await deps.credentials.resolve(credentialRef(ref));
+              token = resolved?.value;
+            }
           }
 
           if (!token) {
@@ -220,7 +300,11 @@ export async function dispatchJiraApi(
 
           return core.getMyself({
             connection: validatedConn,
-            credential: { type: 'pat', token },
+            credential: {
+              type: 'pat',
+              token,
+              boundBaseUrl: validatedConn.baseUrl,
+            },
           });
         }
       }
@@ -315,7 +399,97 @@ export async function handleJiraHttpRequest(
   req: IncomingMessage,
   res: ServerResponse,
   deps: JiraRoutesDeps,
+  peer?: WebRoutePeerLike,
 ): Promise<void> {
+  // 1. Owner peer check (when host passes an admitted Peer)
+  if (peer !== undefined && peer.principal?.kind !== 'owner') {
+    writeEnvelope(
+      res,
+      {
+        ok: false,
+        error: {
+          code: 'forbidden',
+          message: '仅允许 owner 身份访问 /jira/api 路由',
+        },
+      },
+      403,
+      true,
+    );
+    return;
+  }
+
+  // 2. Defense-in-depth same-origin check across all /jira/api/* routes
+  const secFetchSite = firstHeader(req, 'sec-fetch-site')?.trim().toLowerCase();
+  if (secFetchSite === 'cross-site') {
+    writeEnvelope(
+      res,
+      {
+        ok: false,
+        error: {
+          code: 'forbidden',
+          message: '拒绝跨站请求（Sec-Fetch-Site: cross-site）',
+        },
+      },
+      403,
+      true,
+    );
+    return;
+  }
+
+  const hostHeader = firstHeader(req, 'host');
+  const originHeader = firstHeader(req, 'origin');
+  const refererHeader = firstHeader(req, 'referer');
+  if (originHeader !== undefined && originHeader.trim().length > 0) {
+    if (!isSameAuthority(originHeader, hostHeader)) {
+      writeEnvelope(
+        res,
+        {
+          ok: false,
+          error: {
+            code: 'forbidden',
+            message: '拒绝跨源请求（Origin 与 Host 不匹配）',
+          },
+        },
+        403,
+        true,
+      );
+      return;
+    }
+  } else if (refererHeader !== undefined && refererHeader.trim().length > 0) {
+    if (!isSameAuthority(refererHeader, hostHeader)) {
+      writeEnvelope(
+        res,
+        {
+          ok: false,
+          error: {
+            code: 'forbidden',
+            message: '拒绝跨源请求（Referer 与 Host 不匹配）',
+          },
+        },
+        403,
+        true,
+      );
+      return;
+    }
+  }
+
+  // 3. Enforce application/json Content-Type to block simple cross-site form requests
+  if (!hasJsonContentType(req)) {
+    writeEnvelope(
+      res,
+      {
+        ok: false,
+        error: {
+          code: 'validation',
+          message: 'Content-Type 必须为 application/json',
+        },
+      },
+      415,
+      true,
+    );
+    return;
+  }
+
   try {
     if ((req.method ?? '').toUpperCase() !== 'POST') {
       throw new JiraBridgeError('validation', `仅支持 POST 请求，收到 ${req.method ?? 'UNKNOWN'}`);
@@ -347,7 +521,8 @@ export function registerJiraRoutes(ctx: Context, deps: JiraRoutesDeps): void {
   const route: WebRoute = {
     kind: 'prefix',
     path: '/jira/api',
-    handler: (req, res) => handleJiraHttpRequest(req, res, deps),
+    auth: 'required',
+    handler: (req, res, peer) => handleJiraHttpRequest(req, res, deps, peer),
   };
   ctx.effect(() => ctx.webServer.register(route), 'dsh-jira-panel: /jira/api routes');
 }

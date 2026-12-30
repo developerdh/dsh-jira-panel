@@ -8,7 +8,7 @@ import {
 } from '../src/host/ports.js';
 import { createShellStore } from '../src/host/store.js';
 import { listAvailableWorkspaces, resolveWorkspaceForSession } from '../src/host/workspace.js';
-import { dispatchJiraApi, handleJiraHttpRequest } from '../src/routes.js';
+import { dispatchJiraApi, handleJiraHttpRequest, registerJiraRoutes } from '../src/routes.js';
 import { buildAllShellTools, registerJiraTools } from '../src/tools/registerTools.js';
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -352,25 +352,51 @@ describe('host routes, core 19 tools + 3 AI binding tools & workspace resolution
     ).toEqual(activity);
 
     // Unified HTTP-200 envelope via real request handler (no sessionId anywhere)
-    const callHttp = async (method: string, body: unknown, coreOverride?: JiraCore) => {
-      const req = new EventEmitter() as EventEmitter & { method: string; url: string };
+    const callHttp = async (
+      method: string,
+      body: unknown,
+      options?: {
+        coreOverride?: JiraCore;
+        headers?: Record<string, string>;
+        peer?: { principal?: { kind?: string } };
+      },
+    ) => {
+      const req = new EventEmitter() as EventEmitter & {
+        method: string;
+        url: string;
+        headers: Record<string, string>;
+      };
       req.method = 'POST';
       req.url = `/jira/api/${method}`;
+      req.headers = options?.headers ?? {
+        host: '127.0.0.1:3080',
+        origin: 'http://127.0.0.1:3080',
+        'content-type': 'application/json; charset=utf-8',
+      };
       const chunks: string[] = [];
+      const resHeaders: Record<string, string> = {};
       const res = {
         statusCode: 0,
-        setHeader: () => {},
+        setHeader: (k: string, v: string) => {
+          resHeaders[k.toLowerCase()] = v;
+        },
         end: (payload: string) => chunks.push(payload),
       };
-      const done = handleJiraHttpRequest(req as never, res as never, {
-        ...deps,
-        ...(coreOverride ? { core: coreOverride } : {}),
-      });
+      const done = handleJiraHttpRequest(
+        req as never,
+        res as never,
+        {
+          ...deps,
+          ...(options?.coreOverride ? { core: options.coreOverride } : {}),
+        },
+        options?.peer,
+      );
       req.emit('data', Buffer.from(JSON.stringify(body)));
       req.emit('end');
       await done;
       return {
         statusCode: res.statusCode,
+        headers: resHeaders,
         json: JSON.parse(chunks[0]) as {
           ok: boolean;
           value?: unknown;
@@ -388,7 +414,7 @@ describe('host routes, core 19 tools + 3 AI binding tools & workspace resolution
         throw new JiraBridgeError('unauthorized', 'token expired');
       }),
     } as unknown as JiraCore;
-    const errRes = await callHttp('version.list', { projectKey: 'PROJ' }, failingCore);
+    const errRes = await callHttp('version.list', { projectKey: 'PROJ' }, { coreOverride: failingCore });
     expect(errRes.statusCode).toBe(200);
     expect(errRes.json).toEqual({
       ok: false,
@@ -486,5 +512,266 @@ describe('host routes, core 19 tools + 3 AI binding tools & workspace resolution
     expect(disposeEffect).toBeTypeOf('function');
     disposeEffect!();
     expect(registered.size).toBe(0);
+  });
+
+  it('registers /jira/api prefix route with auth: required and forwards peer (Task 3.1)', async () => {
+    const { store, core, resolveWorkspace } = setupHost();
+    const registeredRoutes: Array<Record<string, unknown>> = [];
+    let disposeEffect: (() => void) | undefined;
+    const fakeCtx = {
+      webServer: {
+        register: (route: Record<string, unknown>) => {
+          registeredRoutes.push(route);
+          return () => {};
+        },
+      },
+      effect: (fn: () => () => void) => {
+        disposeEffect = fn();
+      },
+    };
+
+    registerJiraRoutes(fakeCtx as never, { core, store, resolveWorkspace });
+    expect(registeredRoutes).toHaveLength(1);
+    expect(registeredRoutes[0]).toMatchObject({
+      kind: 'prefix',
+      path: '/jira/api',
+      auth: 'required',
+    });
+
+    // Verify handler forwards peer to handleJiraHttpRequest
+    const handler = registeredRoutes[0].handler as (
+      req: unknown,
+      res: unknown,
+      peer?: unknown,
+    ) => Promise<void>;
+    const req = new EventEmitter() as EventEmitter & {
+      method: string;
+      url: string;
+      headers: Record<string, string>;
+    };
+    req.method = 'POST';
+    req.url = '/jira/api/settings.get';
+    req.headers = {
+      host: '127.0.0.1:3080',
+      origin: 'http://127.0.0.1:3080',
+      'content-type': 'application/json',
+    };
+    const chunks: string[] = [];
+    const resHeaders: Record<string, string> = {};
+    const res = {
+      statusCode: 0,
+      setHeader: (k: string, v: string) => {
+        resHeaders[k.toLowerCase()] = v;
+      },
+      end: (payload: string) => chunks.push(payload),
+    };
+    await handler(req, res, { principal: { kind: 'guest' } });
+    expect(res.statusCode).toBe(403);
+    expect(resHeaders['cache-control']).toBe('no-store');
+    expect(JSON.parse(chunks[0])).toMatchObject({
+      ok: false,
+      error: { code: 'forbidden' },
+    });
+    disposeEffect?.();
+  });
+
+  it('enforces owner peer, same-origin defense-in-depth, and JSON Content-Type across all /jira/api/* routes (Task 3.2)', async () => {
+    const { store, core, resolveWorkspace } = setupHost();
+    const deps = { core, store, resolveWorkspace };
+
+    const sendReq = async (
+      headers: Record<string, string>,
+      peer?: { principal?: { kind?: string } },
+      path = '/jira/api/settings.get',
+    ) => {
+      const req = new EventEmitter() as EventEmitter & {
+        method: string;
+        url: string;
+        headers: Record<string, string>;
+      };
+      req.method = 'POST';
+      req.url = path;
+      req.headers = headers;
+      const chunks: string[] = [];
+      const resHeaders: Record<string, string> = {};
+      const res = {
+        statusCode: 0,
+        setHeader: (k: string, v: string) => {
+          resHeaders[k.toLowerCase()] = v;
+        },
+        end: (payload: string) => chunks.push(payload),
+      };
+      const done = handleJiraHttpRequest(req as never, res as never, deps, peer);
+      req.emit('data', Buffer.from('{}'));
+      req.emit('end');
+      await done;
+      return {
+        statusCode: res.statusCode,
+        headers: resHeaders,
+        json: JSON.parse(chunks[0]) as { ok: boolean; error?: { code: string } },
+      };
+    };
+
+    // Non-owner peer -> 403 no-store
+    const nonOwner = await sendReq(
+      { host: '127.0.0.1:3080', origin: 'http://127.0.0.1:3080', 'content-type': 'application/json' },
+      { principal: { kind: 'member' } },
+    );
+    expect(nonOwner.statusCode).toBe(403);
+    expect(nonOwner.headers['cache-control']).toBe('no-store');
+    expect(nonOwner.json).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+
+    // Owner peer -> allowed (200)
+    const ownerOk = await sendReq(
+      { host: '127.0.0.1:3080', origin: 'http://127.0.0.1:3080', 'content-type': 'application/json' },
+      { principal: { kind: 'owner' } },
+    );
+    expect(ownerOk.statusCode).toBe(200);
+    expect(ownerOk.json.ok).toBe(true);
+
+    // Sec-Fetch-Site: cross-site -> 403 no-store
+    const crossSite = await sendReq({
+      host: '127.0.0.1:3080',
+      'sec-fetch-site': 'cross-site',
+      'content-type': 'application/json',
+    });
+    expect(crossSite.statusCode).toBe(403);
+    expect(crossSite.headers['cache-control']).toBe('no-store');
+    expect(crossSite.json).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+
+    // Cross-authority Origin -> 403 no-store
+    const crossOrigin = await sendReq({
+      host: '127.0.0.1:3080',
+      origin: 'https://evil.example',
+      'content-type': 'application/json',
+    });
+    expect(crossOrigin.statusCode).toBe(403);
+    expect(crossOrigin.headers['cache-control']).toBe('no-store');
+    expect(crossOrigin.json).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+
+    // Origin: null -> 403 no-store
+    const nullOrigin = await sendReq({
+      host: '127.0.0.1:3080',
+      origin: 'null',
+      'content-type': 'application/json',
+    });
+    expect(nullOrigin.statusCode).toBe(403);
+    expect(nullOrigin.headers['cache-control']).toBe('no-store');
+    expect(nullOrigin.json).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+
+    // Missing Origin + cross-authority Referer -> 403 no-store
+    const crossReferer = await sendReq({
+      host: '127.0.0.1:3080',
+      referer: 'https://evil.example/phish.html',
+      'content-type': 'application/json',
+    });
+    expect(crossReferer.statusCode).toBe(403);
+    expect(crossReferer.headers['cache-control']).toBe('no-store');
+    expect(crossReferer.json).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+
+    // HTTPS reverse proxy same-authority Origin + Host -> allowed (200)
+    const httpsProxyOk = await sendReq({
+      host: 'dsh.example',
+      origin: 'https://dsh.example',
+      'sec-fetch-site': 'same-origin',
+      'content-type': 'APPLICATION/JSON; charset=utf-8',
+    });
+    expect(httpsProxyOk.statusCode).toBe(200);
+    expect(httpsProxyOk.json.ok).toBe(true);
+
+    // Non-JSON Content-Type -> 415 no-store validation
+    const textPlain = await sendReq({
+      host: '127.0.0.1:3080',
+      origin: 'http://127.0.0.1:3080',
+      'content-type': 'text/plain',
+    });
+    expect(textPlain.statusCode).toBe(415);
+    expect(textPlain.headers['cache-control']).toBe('no-store');
+    expect(textPlain.json).toMatchObject({ ok: false, error: { code: 'validation' } });
+
+    const formEncoded = await sendReq({
+      host: '127.0.0.1:3080',
+      origin: 'http://127.0.0.1:3080',
+      'content-type': 'application/x-www-form-urlencoded',
+    });
+    expect(formEncoded.statusCode).toBe(415);
+    expect(formEncoded.headers['cache-control']).toBe('no-store');
+    expect(formEncoded.json).toMatchObject({ ok: false, error: { code: 'validation' } });
+  });
+
+  it('blocks myself inline PAT exfiltration when inline.url differs from saved connection URL and token is omitted (Task 3.3)', async () => {
+    const { store, resolveWorkspace } = setupHost();
+    const resolveCredSpy = vi.fn(async () => ({ value: 'saved-pat-secret' }));
+    const getMyselfSpy = vi.fn(async () => ({
+      id: 'u1',
+      name: 'alice',
+      displayName: 'Alice',
+    }));
+    const deps = {
+      store,
+      core: { getMyself: getMyselfSpy } as unknown as JiraCore,
+      credentials: { resolve: resolveCredSpy as never },
+      resolveWorkspace,
+    };
+
+    // Tampered URL without inline.token -> validation error, neither credentials.resolve nor core.getMyself called
+    await expect(
+      dispatchJiraApi(
+        'myself',
+        {
+          inline: {
+            name: 'dc',
+            url: 'https://attacker.example.com/',
+            timeoutMs: 15000,
+          },
+        },
+        deps,
+      ),
+    ).rejects.toMatchObject({ code: 'validation' });
+    expect(resolveCredSpy).not.toHaveBeenCalled();
+    expect(getMyselfSpy).not.toHaveBeenCalled();
+
+    // Unsaved connection name without inline.token -> validation error
+    await expect(
+      dispatchJiraApi(
+        'myself',
+        {
+          inline: {
+            name: 'unsaved',
+            url: 'https://jira.example.com',
+            timeoutMs: 15000,
+          },
+        },
+        deps,
+      ),
+    ).rejects.toMatchObject({ code: 'validation' });
+    expect(resolveCredSpy).not.toHaveBeenCalled();
+    expect(getMyselfSpy).not.toHaveBeenCalled();
+
+    // Matching saved connection (case-insensitive name & normalized URL) without inline.token -> allowed with boundBaseUrl
+    const okRes = await dispatchJiraApi(
+      'myself',
+      {
+        inline: {
+          name: 'DC',
+          url: 'https://jira.example.com',
+          timeoutMs: 15000,
+        },
+      },
+      deps,
+    );
+    expect(okRes).toMatchObject({ name: 'alice', displayName: 'Alice' });
+    expect(resolveCredSpy).toHaveBeenCalledTimes(1);
+    expect(getMyselfSpy).toHaveBeenCalledWith({
+      connection: expect.objectContaining({
+        name: 'DC',
+        baseUrl: 'https://jira.example.com',
+      }),
+      credential: {
+        type: 'pat',
+        token: 'saved-pat-secret',
+        boundBaseUrl: 'https://jira.example.com',
+      },
+    });
   });
 });

@@ -1,4 +1,5 @@
 import {
+  JiraBridgeError,
   type ConfigStore,
   type CredentialsProvider,
   type JiraConnectionConfig,
@@ -56,7 +57,14 @@ export function createShellCredentialsProvider(
       );
       if (!conn) return undefined;
 
-      const refName = conn.authRef || credentialRefOf(conn.name);
+      const expectedRef = credentialRefOf(conn.name);
+      const refName = conn.authRef || expectedRef;
+      if (refName !== expectedRef) {
+        throw new JiraBridgeError(
+          'validation',
+          `连接 "${conn.name}" 的凭据引用 "${refName}" 不符合命名空间约束 "${expectedRef}"`,
+        );
+      }
       const resolved = await hostCredentials.resolve(credentialRef(refName));
       const token = resolved?.value;
       if (!token) return undefined;
@@ -64,6 +72,7 @@ export function createShellCredentialsProvider(
       return {
         type: 'pat',
         token,
+        boundBaseUrl: conn.url,
       };
     },
   };
