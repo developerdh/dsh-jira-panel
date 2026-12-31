@@ -294,8 +294,9 @@ body[data-ds-dark-theme] {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 12px;
-  min-height: 36px;
+  padding: 0 12px;
+  height: 42px;
+  min-height: 42px;
   box-sizing: border-box;
   background: var(--jira-header-bg);
   border-bottom: 1px solid var(--jira-header-border);
@@ -337,7 +338,7 @@ body[data-ds-dark-theme] {
 .jira_contextGroup {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -369,6 +370,59 @@ body[data-ds-dark-theme] {
   font-weight: 500;
 }
 
+.jira_contextKeyAnchor {
+  flex: none;
+  min-width: 0;
+  max-width: 156px;
+}
+
+.jira_contextKeyAnchor > .jira_selectTrigger {
+  max-width: 100%;
+}
+
+.jira_selectTrigger.jira_contextKeySelect {
+  flex: none;
+  min-width: 0;
+  max-width: 156px;
+  height: 22px;
+  box-sizing: border-box;
+  padding: 0 5px 0 7px;
+  gap: 4px;
+  border-radius: 5px;
+  font-family: var(--jira-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  background: var(--jira-context-badge-bg);
+  color: var(--jira-context-badge-fg);
+  border: 1px solid var(--jira-context-badge-bd);
+}
+
+.jira_selectTrigger.jira_contextKeySelect:hover {
+  background: var(--jira-accent-soft2);
+  border-color: var(--jira-accent);
+  color: var(--jira-context-badge-fg);
+}
+
+.jira_selectTrigger.jira_contextKeySelect .jira_selectChevron {
+  color: currentColor;
+  opacity: 0.8;
+}
+
+.jira_selectTrigger.jira_contextKeySelectMuted {
+  font-family: var(--jira-font);
+  font-weight: 500;
+  background: var(--jira-bg-field);
+  color: var(--jira-text-2);
+  border-color: var(--jira-border-strong);
+}
+
+.jira_selectTrigger.jira_contextKeySelectMuted:hover {
+  background: var(--jira-hover);
+  border-color: var(--jira-accent-border);
+  color: var(--jira-text);
+}
+
 .jira_contextKeyBadge {
   flex: none;
   font-family: var(--jira-font-mono);
@@ -385,6 +439,9 @@ body[data-ds-dark-theme] {
 
 .jira_contextJqlBadge {
   flex: none;
+  height: 22px;
+  box-sizing: border-box;
+  padding: 0 7px;
   background: var(--jira-context-jql-bg);
   color: var(--jira-context-jql-fg);
   border-color: var(--jira-context-jql-bd);
@@ -488,6 +545,13 @@ body[data-ds-dark-theme] {
     padding-left: 8px;
     padding-right: 8px;
     gap: 6px;
+  }
+  .jira_contextGroup {
+    gap: 5px;
+  }
+  .jira_contextKeyAnchor,
+  .jira_selectTrigger.jira_contextKeySelect {
+    max-width: 124px;
   }
   .jira_tabBtn {
     padding: 5px 9px 6px;
@@ -2276,6 +2340,18 @@ body[data-ds-dark-theme] {
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+  flex: 0 0 auto;
+}
+
+.jira_selectOptionSub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1 1 auto;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--jira-text-3);
 }
 
 .jira_selectCheck {
@@ -2326,6 +2402,43 @@ body[data-ds-dark-theme] {
   color: var(--jira-text-3);
   opacity: 0.55;
   cursor: default;
+}
+
+.jira_multiSearchWrap {
+  padding: 6px 6px 4px;
+  border-bottom: 1px solid var(--jira-border);
+  background: var(--jira-bg-elev2);
+  flex: 0 0 auto;
+}
+
+.jira_multiSearchInput {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 4px 8px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  font-family: inherit;
+  color: var(--jira-text);
+  background: var(--jira-bg-field);
+  border: 1px solid var(--jira-border-strong);
+  border-radius: 5px;
+}
+
+.jira_multiSearchInput::placeholder {
+  color: var(--jira-text-3);
+}
+
+.jira_multiSearchInput:focus {
+  outline: none;
+  border-color: var(--jira-accent);
+  box-shadow: 0 0 0 2px var(--jira-accent-soft);
+}
+
+.jira_multiEmpty {
+  padding: 10px 8px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--jira-text-3);
 }
 
 .jira_multiList {
@@ -2574,6 +2687,17 @@ body[data-ds-dark-theme] {
   background: var(--jira-b-fix-bg);
   color: var(--jira-b-fix-fg);
   border-color: var(--jira-b-fix-bd);
+}
+
+.jira_badgeProjectKey {
+  font-family: var(--jira-font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--jira-context-badge-bg);
+  color: var(--jira-context-badge-fg);
+  border-color: var(--jira-context-badge-bd);
 }
 
 /* ===== 发布版本页签（L1 / L2 / L3 三级钻取） ===== */

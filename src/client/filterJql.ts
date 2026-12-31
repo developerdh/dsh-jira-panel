@@ -478,11 +478,63 @@ export function extractProjectsFromJql(
  * preserving any trailing ORDER BY clause. Returns null for invalid project keys.
  */
 export function prependProjectToJql(jql: string, projectKey: string): string | null {
-  const key = projectKey.trim();
-  if (!PROJECT_KEY_RE.test(key)) return null;
-  const prefix = `project = "${escapeJqlValue(key.toUpperCase())}"`;
+  return prependProjectsToJql(jql, [projectKey]);
+}
+
+/**
+ * Prepends positive project constraint(s) (`project = "A"` or `project in ("A", "B")`)
+ * to an existing JQL while preserving any trailing ORDER BY clause.
+ * Returns null if `projectKeys` is empty or contains any invalid project key.
+ */
+export function prependProjectsToJql(
+  jql: string,
+  projectKeys: readonly string[],
+): string | null {
+  const keys: string[] = [];
+  for (const raw of projectKeys) {
+    const trimmed = raw.trim();
+    if (!PROJECT_KEY_RE.test(trimmed)) return null;
+    const upper = trimmed.toUpperCase();
+    if (!keys.includes(upper)) keys.push(upper);
+  }
+  if (keys.length === 0) return null;
+
+  const prefix =
+    keys.length === 1
+      ? `project = "${escapeJqlValue(keys[0])}"`
+      : `project in (${keys.map((k) => `"${escapeJqlValue(k)}"`).join(', ')})`;
+
   const { condition, orderBy } = splitTrailingOrderBy(jql);
   if (!condition) return orderBy ? `${prefix} ${orderBy}` : prefix;
   const combined = `${prefix} AND (${condition})`;
   return orderBy ? `${combined} ${orderBy}` : combined;
+}
+
+/**
+ * Applies top-bar multi-selected project KEY filters to a workspace binding without
+ * mutating the persisted binding. Empty selection or explicit single-project bindings
+ * return the original binding unchanged.
+ */
+export function applyProjectFilterToScope(
+  binding: WorkspaceBinding | null,
+  selectedProjectKeys: readonly string[],
+): WorkspaceBinding | null {
+  if (!binding) return null;
+  const keys: string[] = [];
+  for (const raw of selectedProjectKeys) {
+    const trimmed = raw.trim();
+    if (!PROJECT_KEY_RE.test(trimmed)) continue;
+    const upper = trimmed.toUpperCase();
+    if (!keys.includes(upper)) keys.push(upper);
+  }
+  if (keys.length === 0) return binding;
+  if (binding.projectKey) return binding;
+  if (!binding.jql) return binding;
+
+  const filteredJql = prependProjectsToJql(binding.jql, keys);
+  if (!filteredJql) return binding;
+  return {
+    jql: filteredJql,
+    ...(binding.label ? { label: binding.label } : {}),
+  };
 }

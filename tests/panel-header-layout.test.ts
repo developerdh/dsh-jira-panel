@@ -8,8 +8,12 @@ import {
   CONTEXT_NAME_MAX_WIDTH,
   formatContextKeyBadge,
   formatContextKeyTooltip,
+  formatProjectFilterTrigger,
   resolveContextDisplayName,
+  resolveEffectiveProjectKeys,
   resolvePanelContext,
+  resolveSelectableProjects,
+  sanitizeSelectedProjectKeys,
 } from '../src/client/panel/panelContext.js';
 import { PanelHeader, PanelTabBar, shouldShowTabBarRefresh } from '../src/client/panel/panelHeader.js';
 import {
@@ -25,8 +29,13 @@ import {
   setTabLoading,
   shouldHandleTabRefresh,
 } from '../src/client/panel/refreshTokens.js';
-import { resolveSelectedReleaseProject } from '../src/client/panel/releasesTab.js';
-import { ReleasesTab } from '../src/client/panel/releasesTab.js';
+import {
+  mergeMultiProjectVersions,
+  ReleasesTab,
+  resolveEffectiveReleaseProjects,
+  resolveSelectedReleaseProject,
+  sliceVersionPage,
+} from '../src/client/panel/releasesTab.js';
 import type { PanelQueryContext } from '../src/client/panel/tabs.js';
 
 const root = resolve(process.cwd(), 'src/client');
@@ -61,10 +70,19 @@ function makeQueryCtx(overrides?: Partial<PanelQueryContext>): PanelQueryContext
   };
 }
 
-function renderHeader(binding: WorkspaceBinding | null, catalog = CATALOG): string {
+function renderHeader(
+  binding: WorkspaceBinding | null,
+  catalog = CATALOG,
+  selectedProjectKeys: readonly string[] = [],
+): string {
+  const context = resolvePanelContext(binding, catalog);
   return renderToStaticMarkup(
     createElement(PanelHeader, {
-      context: resolvePanelContext(binding, catalog),
+      context,
+      hasBinding: binding !== null,
+      projectOptions: resolveSelectableProjects(context, binding !== null, catalog),
+      selectedProjectKeys,
+      onSelectedProjectKeysChange: () => {},
       externalLink: {
         url: 'https://jira.example.com/projects/EAP/issues',
         label: '在 Jira 中打开 EAP 的 Issues',
@@ -183,11 +201,76 @@ describe('shared panel context resolver (Task 1.1)', () => {
     ]) {
       expect(css.match(new RegExp(`${token}:`, 'g'))?.length).toBeGreaterThanOrEqual(2);
     }
+
+    // Top bar height aligned to 42px border-box for main session divider alignment
+    const topBarRule = css.match(/\.jira_topBar\s*\{([^}]*)\}/)?.[1] ?? '';
+    expect(topBarRule).toMatch(/height:\s*42px/);
+    expect(topBarRule).toMatch(/min-height:\s*42px/);
+    expect(topBarRule).toMatch(/box-sizing:\s*border-box/);
+    const contextGroupRule = css.match(/\.jira_contextGroup\s*\{([^}]*)\}/)?.[1] ?? '';
+    expect(contextGroupRule).toMatch(/gap:\s*8px/);
+  });
+
+  it('resolves selectable projects, sanitizes multi-select keys, and formats dropdown trigger states', () => {
+    const singleCtx = resolvePanelContext({ projectKey: 'EAP' }, CATALOG);
+    const singleOpts = resolveSelectableProjects(singleCtx, true, CATALOG);
+    expect(singleOpts).toEqual([{ key: 'EAP', name: '企业应用平台' }]);
+    expect(formatProjectFilterTrigger('single', singleOpts, [])).toEqual({
+      label: 'EAP',
+      tooltip: 'EAP',
+      isFiltered: false,
+      isMuted: false,
+    });
+
+    const multiCtx = resolvePanelContext({ jql: JQL_MULTI }, CATALOG);
+    const multiOpts = resolveSelectableProjects(multiCtx, true, CATALOG);
+    expect(multiOpts.map((p) => p.key)).toEqual(['EAP', 'OPS', 'QA']);
+    expect(sanitizeSelectedProjectKeys(['ops', 'UNKNOWN', 'eap', 'OPS'], multiOpts)).toEqual([
+      'EAP',
+      'OPS',
+    ]);
+    expect(resolveEffectiveProjectKeys(multiCtx, [])).toEqual(['EAP', 'OPS', 'QA']);
+    expect(resolveEffectiveProjectKeys(multiCtx, ['OPS'])).toEqual(['OPS']);
+    expect(formatProjectFilterTrigger('multiple', multiOpts, [])).toEqual({
+      label: 'EAP +2',
+      tooltip: 'EAP、OPS、QA',
+      isFiltered: false,
+      isMuted: false,
+    });
+    expect(formatProjectFilterTrigger('multiple', multiOpts, ['OPS'])).toEqual({
+      label: 'OPS',
+      tooltip: 'OPS',
+      isFiltered: true,
+      isMuted: false,
+    });
+    expect(formatProjectFilterTrigger('multiple', multiOpts, ['EAP', 'QA'])).toEqual({
+      label: 'EAP +1',
+      tooltip: 'EAP、QA',
+      isFiltered: true,
+      isMuted: false,
+    });
+
+    const noneCtx = resolvePanelContext({ jql: 'status != Done' }, CATALOG);
+    const noneOpts = resolveSelectableProjects(noneCtx, true, CATALOG);
+    expect(noneOpts.map((p) => p.key)).toEqual(['EAP', 'OPS', 'QA']);
+    expect(resolveSelectableProjects(noneCtx, false, CATALOG)).toEqual([]);
+    expect(formatProjectFilterTrigger('none', noneOpts, [])).toEqual({
+      label: '筛选项目',
+      tooltip: '按项目 KEY 筛选（支持多选）',
+      isFiltered: false,
+      isMuted: true,
+    });
+    expect(formatProjectFilterTrigger('none', noneOpts, ['EAP', 'OPS'])).toEqual({
+      label: 'EAP +1',
+      tooltip: 'EAP、OPS',
+      isFiltered: true,
+      isMuted: false,
+    });
   });
 });
 
 describe('two-row header & tab bar rendering (Tasks 1.2, 2.1, 2.3)', () => {
-  it('renders shared context, KEY badge, JQL badge and global actions in row 1', () => {
+  it('renders shared context, Project KEY combobox dropdown, JQL badge and global actions in row 1', () => {
     const single = renderHeader({ projectKey: 'EAP' });
     expect(single).toContain('data-dsh-jira-panel-header=""');
     expect(single).toContain('Jira 面板');
@@ -199,6 +282,8 @@ describe('two-row header & tab bar rendering (Tasks 1.2, 2.1, 2.3)', () => {
     expect(single).toContain('data-dsh-jira-panel-context-name=""');
     expect(single).toContain('企业应用平台');
     expect(single).toContain('data-dsh-jira-panel-context-key=""');
+    expect(single).toContain('role="combobox"');
+    expect(single).toContain('aria-label="按项目 KEY 筛选"');
     expect(single).toContain('>EAP<');
     expect(single).not.toContain('data-dsh-jira-panel-context-jql=""');
     expect(single).toContain('data-dsh-jira-panel-edit-binding=""');
@@ -211,6 +296,7 @@ describe('two-row header & tab bar rendering (Tasks 1.2, 2.1, 2.3)', () => {
     expect(single).not.toMatch(/<(?:button|a|span|div)\b[^>]*\btitle=/);
 
     const jql = renderHeader({ jql: JQL_SINGLE });
+    expect(jql).toContain('data-dsh-jira-panel-context-key=""');
     expect(jql).toContain('data-dsh-jira-panel-context-jql=""');
     expect(jql).toContain('>JQL<');
 
@@ -218,7 +304,12 @@ describe('two-row header & tab bar rendering (Tasks 1.2, 2.1, 2.3)', () => {
     expect(multi).toContain('data-mode="multiple"');
     expect(multi).toContain('多项目');
     expect(multi).toContain('EAP +2');
+    expect(multi).toContain('data-dsh-jira-panel-context-key=""');
     expect(multi).toContain('data-dsh-jira-panel-context-jql=""');
+
+    const multiFiltered = renderHeader({ jql: JQL_MULTI }, CATALOG, ['OPS', 'QA']);
+    expect(multiFiltered).toContain('OPS +1');
+    expect(multiFiltered).toContain('jira_selectTriggerActive');
 
     const multiOr = renderHeader({ jql: '(project = EAP OR project = OPS) AND status != Done' });
     expect(multiOr).toContain('data-mode="multiple"');
@@ -229,12 +320,20 @@ describe('two-row header & tab bar rendering (Tasks 1.2, 2.1, 2.3)', () => {
     expect(multiNamed).toContain('data-mode="multiple"');
     expect(multiNamed).toContain('EAP +1');
 
+    // Bound `none` mode renders Project KEY dropdown with muted placeholder (selectable from catalog)
     const none = renderHeader({ jql: 'status != Done' });
     expect(none).toContain('data-mode="none"');
     expect(none).toContain('全部项目');
-    expect(none).not.toContain('data-dsh-jira-panel-context-key=""');
+    expect(none).toContain('data-dsh-jira-panel-context-key=""');
+    expect(none).toContain('筛选项目');
+    expect(none).toContain('jira_contextKeySelectMuted');
     expect(none).toContain('data-dsh-jira-panel-context-jql=""');
 
+    const noneFiltered = renderHeader({ jql: 'status != Done' }, CATALOG, ['EAP']);
+    expect(noneFiltered).toContain('>EAP<');
+    expect(noneFiltered).not.toContain('jira_contextKeySelectMuted');
+
+    // Unbound workspace omits Project KEY dropdown and JQL badge (C-05)
     const unbound = renderHeader(null);
     expect(unbound).toContain('data-mode="none"');
     expect(unbound).toContain('未绑定');
@@ -449,27 +548,86 @@ describe('active-tab isolated refresh tokens & loading (Task 2.2)', () => {
 });
 
 describe('releases tab multi-project & no-project adaptation (Task 3.1)', () => {
-  it('defaults to first project and auto-resets when the previous key disappears', () => {
+  it('defaults to first project, resolves top-bar overrides, and merges/slices multi-project versions', () => {
     expect(resolveSelectedReleaseProject(null, ['EAP', 'OPS'])).toBe('EAP');
     expect(resolveSelectedReleaseProject(undefined, ['EAP', 'OPS'])).toBe('EAP');
     expect(resolveSelectedReleaseProject('OPS', ['EAP', 'OPS'])).toBe('OPS');
     expect(resolveSelectedReleaseProject('OPS', ['EAP', 'QA'])).toBe('EAP');
     expect(resolveSelectedReleaseProject('EAP', [])).toBeUndefined();
+
+    // Top-bar selection overrides JQL-parsed projects and lifts degraded `none` mode
+    expect(resolveEffectiveReleaseProjects({ jql: 'status != Done' }, CATALOG, ['OPS'])).toEqual({
+      kind: 'single-jql',
+      projects: ['OPS'],
+    });
+    expect(
+      resolveEffectiveReleaseProjects({ jql: 'status != Done' }, CATALOG, ['EAP', 'OPS']),
+    ).toEqual({
+      kind: 'multi-jql',
+      projects: ['EAP', 'OPS'],
+    });
+    expect(resolveEffectiveReleaseProjects(null, CATALOG, ['EAP'])).toEqual({
+      kind: 'degraded',
+      projects: [],
+    });
+
+    const merged = mergeMultiProjectVersions([
+      {
+        projectKey: 'EAP',
+        items: [
+          { id: '1', name: 'eap-old', released: false, archived: false, overdue: false, releaseDate: '2026-01-01' },
+          { id: '2', name: 'eap-nodate', released: false, archived: false, overdue: false },
+        ],
+      },
+      {
+        projectKey: 'OPS',
+        items: [
+          { id: '3', name: 'ops-new', released: false, archived: false, overdue: false, releaseDate: '2026-06-01' },
+        ],
+      },
+    ]);
+    expect(merged.map((m) => `${m.projectKey}:${m.version.name}`)).toEqual([
+      'OPS:ops-new',
+      'EAP:eap-old',
+      'EAP:eap-nodate',
+    ]);
+    expect(sliceVersionPage(merged, 1, 2)).toEqual({
+      items: merged.slice(0, 2),
+      total: 3,
+      hasMore: true,
+      page: 1,
+    });
+    expect(sliceVersionPage(merged, 2, 2)).toEqual({
+      items: merged.slice(2, 3),
+      total: 3,
+      hasMore: false,
+      page: 2,
+    });
   });
 
-  it('renders custom JiraSelect target-project picker on the filter bar in multiple state only', () => {
+  it('delegates project selection to top-bar dropdown without rendering a duplicate in-tab picker', () => {
     const multi = renderToStaticMarkup(
       createElement(ReleasesTab, {
         queryCtx: makeQueryCtx({ binding: { jql: JQL_MULTI } }),
       }),
     );
     expect(multi).toContain('data-dsh-jira-panel-release-filters=""');
-    expect(multi).toContain('data-dsh-jira-panel-release-project-select=""');
-    expect(multi).toContain('role="combobox"');
-    expect(multi).toContain('aria-label="切换发布版本项目"');
-    expect(multi).toContain('>EAP<');
+    expect(multi).not.toContain('data-dsh-jira-panel-release-project-select=""');
     expect(multi).not.toContain('<select');
     expect(multi).not.toContain('data-dsh-jira-panel-no-project=""');
+
+    // Selecting project(s) from top bar in `none` JQL immediately exits degraded state
+    const lifted = renderToStaticMarkup(
+      createElement(ReleasesTab, {
+        queryCtx: makeQueryCtx({
+          binding: { jql: 'status != Done' },
+          selectedProjectKeys: ['EAP', 'OPS'],
+        }),
+      }),
+    );
+    expect(lifted).toContain('data-dsh-jira-panel-releases=""');
+    expect(lifted).not.toContain('data-dsh-jira-panel-degraded=""');
+    expect(lifted).not.toContain('data-dsh-jira-panel-no-project=""');
 
     const single = renderToStaticMarkup(
       createElement(ReleasesTab, {
@@ -505,7 +663,7 @@ describe('releases tab multi-project & no-project adaptation (Task 3.1)', () => 
     expect(unbound).toContain('data-dsh-jira-panel-inline-binding=""');
 
     const src = stripComments(readSrc('panel/releasesTab.tsx'));
-    expect(src).toContain('if (!workspaceId || !curBinding || !activeProjectKey || resolution.kind === \'degraded\')');
+    expect(src).toContain('effectiveProjects.length === 0');
     expect(src).toContain('saveBinding(workspaceId');
     expect(src).toContain('<InlineBindingForm');
     // Read-only (C-14): no issue write operations in panel client

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { Context as ClientContext } from '@deepseek-ai/cordis';
 import type { ProjectDto, WorkspaceBinding } from '../api.js';
 import { isSafeHttpUrl } from '../wikiRenderer.js';
-import { extractProjectsFromJql } from '../filterJql.js';
+import { applyProjectFilterToScope, extractProjectsFromJql } from '../filterJql.js';
 import { ActivityTab } from './activityTab.js';
 import { IssuesTab } from './issuesTab.js';
 import { ReleasesTab } from './releasesTab.js';
@@ -22,6 +22,8 @@ export interface PanelQueryContext {
   sessionId?: string;
   binding: WorkspaceBinding | null;
   projectCatalog?: readonly ProjectDto[];
+  /** Selected project keys from the top-bar Project KEY multi-select dropdown. */
+  selectedProjectKeys?: readonly string[];
   connectionName?: string;
   connectionBaseUrl?: string;
   visible: boolean;
@@ -66,25 +68,27 @@ function safeUrl(raw: string): string | null {
 /**
  * Resolves the Jira web URL for the Issues tab:
  * - projectKey bound -> Project Issues page
- * - custom JQL bound -> Issue Navigator with exact JQL
+ * - custom JQL bound (with optional top-bar project filter) -> Issue Navigator with exact JQL
  * - unbound -> All Issues navigator
  */
 export function resolveIssuesTabExternalUrl(
-  queryCtx: Pick<PanelQueryContext, 'connectionBaseUrl' | 'binding'>,
+  queryCtx: Pick<PanelQueryContext, 'connectionBaseUrl' | 'binding' | 'selectedProjectKeys'>,
 ): TabExternalLink | null {
   const base = normalizeSafeBase(queryCtx.connectionBaseUrl);
   if (!base) return null;
 
-  const binding = queryCtx.binding;
-  if (binding?.projectKey) {
+  const effectiveScope =
+    applyProjectFilterToScope(queryCtx.binding, queryCtx.selectedProjectKeys ?? []) ??
+    queryCtx.binding;
+  if (effectiveScope?.projectKey) {
     return {
-      url: `${base}/projects/${encodeURIComponent(binding.projectKey)}/issues`,
-      label: `在 Jira 中打开 ${binding.projectKey} 的 Issues`,
+      url: `${base}/projects/${encodeURIComponent(effectiveScope.projectKey)}/issues`,
+      label: `在 Jira 中打开 ${effectiveScope.projectKey} 的 Issues`,
     };
   }
-  if (binding?.jql) {
+  if (effectiveScope?.jql) {
     return {
-      url: `${base}/issues/?jql=${encodeURIComponent(binding.jql)}`,
+      url: `${base}/issues/?jql=${encodeURIComponent(effectiveScope.jql)}`,
       label: '在 Jira 中打开当前 JQL 查询',
     };
   }
@@ -102,14 +106,24 @@ export function resolveBindingProjectKey(binding: WorkspaceBinding | null): stri
   return projects.length === 1 ? projects[0] : undefined;
 }
 
-/** Releases tab external link follows L1 (release page), L2 (version page), L3 (issue browse). */
+/** Releases tab external link follows L1 (single release page or filtered issues), L2 (version page), L3 (issue browse). */
 export function resolveReleasesTabExternalUrl(
-  queryCtx: Pick<PanelQueryContext, 'connectionBaseUrl' | 'binding' | 'tabSubContext'>,
+  queryCtx: Pick<
+    PanelQueryContext,
+    'connectionBaseUrl' | 'binding' | 'tabSubContext' | 'selectedProjectKeys'
+  >,
 ): TabExternalLink | null {
   const base = normalizeSafeBase(queryCtx.connectionBaseUrl);
   if (!base) return null;
   const sub = queryCtx.tabSubContext;
-  const projectKey = sub?.projectKey ?? resolveBindingProjectKey(queryCtx.binding);
+  const selected = queryCtx.selectedProjectKeys ?? [];
+  const fallbackProject =
+    selected.length === 1
+      ? selected[0]
+      : selected.length > 1
+        ? undefined
+        : resolveBindingProjectKey(queryCtx.binding);
+  const projectKey = sub?.projectKey ?? fallbackProject;
 
   if (sub?.level === 'L3' && sub.issueKey) {
     const url = safeUrl(`${base}/browse/${encodeURIComponent(sub.issueKey)}`);
@@ -139,18 +153,31 @@ export function resolveReleasesTabExternalUrl(
   return resolveIssuesTabExternalUrl(queryCtx);
 }
 
-/** Activity tab external link points to the project summary page, or Jira issues search fallback. */
+/** Activity tab external link points to the project summary page, or filtered Jira issues search fallback. */
 export function resolveActivityTabExternalUrl(
-  queryCtx: Pick<PanelQueryContext, 'connectionBaseUrl' | 'binding' | 'tabSubContext'>,
+  queryCtx: Pick<
+    PanelQueryContext,
+    'connectionBaseUrl' | 'binding' | 'tabSubContext' | 'selectedProjectKeys'
+  >,
 ): TabExternalLink | null {
   const base = normalizeSafeBase(queryCtx.connectionBaseUrl);
   if (!base) return null;
-  const projectKey = queryCtx.tabSubContext?.projectKey ?? resolveBindingProjectKey(queryCtx.binding);
+  const selected = queryCtx.selectedProjectKeys ?? [];
+  const fallbackProject =
+    selected.length === 1
+      ? selected[0]
+      : selected.length > 1
+        ? undefined
+        : resolveBindingProjectKey(queryCtx.binding);
+  const projectKey = queryCtx.tabSubContext?.projectKey ?? fallbackProject;
   if (projectKey) {
     const url = safeUrl(`${base}/projects/${encodeURIComponent(projectKey)}/summary`);
     if (url) {
       return { url, label: `在 Jira 中打开 ${projectKey} 项目概要` };
     }
+  }
+  if (selected.length > 1) {
+    return resolveIssuesTabExternalUrl(queryCtx);
   }
   return {
     url: `${base}/issues/?jql=`,

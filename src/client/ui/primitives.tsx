@@ -198,6 +198,7 @@ export function JiraTooltip(props: JiraTooltipProps) {
 export interface JiraSelectOption {
   value: string;
   label: string;
+  sublabel?: string;
 }
 
 export interface JiraSelectProps {
@@ -485,6 +486,26 @@ export interface JiraMultiSelectProps {
   exclusiveValues?: readonly string[];
   placement?: 'auto' | 'top' | 'bottom';
   className?: string;
+  /** Optional custom trigger label override (e.g. header summary when unselected). */
+  displayLabel?: string;
+  /** Optional custom tooltip override; undefined preserves default auto-tooltip behavior. */
+  tooltip?: string | null;
+  /** Optional header summary text inside the dropdown menu (defaults to `已选 N 项`). */
+  headerSummary?: string;
+  /** Shown when there are no matching/available options. */
+  emptyText?: string;
+  /** Render an inline search input inside the dropdown menu. */
+  searchable?: boolean;
+  /** Allow clearing selections via the menu header button (defaults to true). */
+  allowClear?: boolean;
+  /** Lock selection to the sole option (single-project mode). */
+  singleLocked?: boolean;
+  /** Optional data attribute placed on the trigger button. */
+  dataAttr?: string;
+  /** Custom wrapper class for the JiraTooltip anchor (defaults to `jira_multiSelectAnchor`). */
+  anchorClassName?: string;
+  /** Optional active highlight override (defaults to `values.length > 0`). */
+  active?: boolean;
 }
 
 /**
@@ -501,41 +522,68 @@ export function JiraMultiSelect(props: JiraMultiSelectProps) {
     exclusiveValues = [],
     placement = 'auto',
     className,
+    displayLabel: displayLabelOverride,
+    tooltip: tooltipOverride,
+    headerSummary,
+    emptyText = '暂无可选项',
+    searchable = false,
+    allowClear = true,
+    singleLocked = false,
+    dataAttr,
+    anchorClassName = 'jira_multiSelectAnchor',
+    active: activeOverride,
   } = props;
 
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
   const [open, setOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const [highlightIdx, setHighlightIdx] = useState(0);
   const [menuStyle, setMenuStyle] = useState<{
     top?: number;
     bottom?: number;
     left: number;
     minWidth: number;
+    maxWidth: number;
     maxHeight: number;
-  }>({ top: 0, left: 0, minWidth: 136, maxHeight: 240 });
+  }>({ top: 0, left: 0, minWidth: 136, maxWidth: 280, maxHeight: 240 });
 
   const selectedSet = new Set(values);
   const exclusiveSet = new Set(exclusiveValues);
 
+  const hasSublabels = options.some((o) => Boolean(o.sublabel && o.sublabel !== o.label));
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredOptions =
+    searchable && normalizedQuery
+      ? options.filter(
+          (o) =>
+            o.label.toLowerCase().includes(normalizedQuery) ||
+            (o.sublabel?.toLowerCase().includes(normalizedQuery) ?? false),
+        )
+      : options;
+
   const selectedLabels = options.filter((o) => selectedSet.has(o.value)).map((o) => o.label);
-  const displayLabel =
+  const computedDisplayLabel =
     selectedLabels.length === 0
       ? placeholder
       : selectedLabels.length === 1
         ? selectedLabels[0]
         : `${selectedLabels[0]} +${selectedLabels.length - 1}`;
+  const displayLabel = displayLabelOverride ?? computedDisplayLabel;
 
-  const tooltipText =
+  const defaultTooltipText =
     selectedLabels.length >= 2
       ? selectedLabels.join('、')
       : selectedLabels.length === 1 && selectedLabels[0].length > 8
         ? selectedLabels[0]
         : null;
+  const tooltipText = tooltipOverride !== undefined ? tooltipOverride : defaultTooltipText;
 
   const toggleValue = useCallback(
     (targetVal: string) => {
+      if (singleLocked) return;
       if (selectedSet.has(targetVal)) {
         onChange(values.filter((v) => v !== targetVal));
         return;
@@ -548,7 +596,7 @@ export function JiraMultiSelect(props: JiraMultiSelectProps) {
       next.push(targetVal);
       onChange(next);
     },
-    [values, onChange, selectedSet, exclusiveSet],
+    [singleLocked, values, onChange, selectedSet, exclusiveSet],
   );
 
   const computeMenuPosition = useCallback(() => {
@@ -560,7 +608,8 @@ export function JiraMultiSelect(props: JiraMultiSelectProps) {
     const spaceAbove = rect.top - gap - 8;
     const openUp =
       placement === 'top' || (placement === 'auto' && spaceBelow < 180 && spaceAbove > spaceBelow);
-    const minWidth = Math.max(rect.width, 148);
+    const maxWidth = Math.max(160, Math.min(280, window.innerWidth - 16));
+    const minWidth = Math.min(maxWidth, Math.max(rect.width, hasSublabels ? 196 : 148));
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - minWidth - 8));
 
     if (openUp) {
@@ -568,6 +617,7 @@ export function JiraMultiSelect(props: JiraMultiSelectProps) {
         bottom: window.innerHeight - rect.top + gap,
         left,
         minWidth,
+        maxWidth,
         maxHeight: Math.max(130, Math.min(260, spaceAbove)),
       });
     } else {
@@ -575,23 +625,29 @@ export function JiraMultiSelect(props: JiraMultiSelectProps) {
         top: rect.bottom + gap,
         left,
         minWidth,
+        maxWidth,
         maxHeight: Math.max(130, Math.min(260, spaceBelow)),
       });
     }
-  }, [placement]);
+  }, [placement, hasSublabels]);
 
   const openMenu = useCallback(() => {
     computeMenuPosition();
+    setSearchQuery('');
     setHighlightIdx(0);
     setOpen(true);
   }, [computeMenuPosition]);
 
   const closeMenu = useCallback(() => {
     setOpen(false);
+    setSearchQuery('');
   }, []);
 
   useEffect(() => {
     if (!open) return;
+    if (searchable) {
+      queueMicrotask(() => searchInputRef.current?.focus());
+    }
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node | null;
       if (triggerRef.current?.contains(target) || menuRef.current?.contains(target)) {
@@ -613,7 +669,13 @@ export function JiraMultiSelect(props: JiraMultiSelectProps) {
       window.removeEventListener('resize', onResizeOrScroll);
       window.removeEventListener('scroll', onResizeOrScroll, true);
     };
-  }, [open, closeMenu]);
+  }, [open, searchable, closeMenu]);
+
+  useEffect(() => {
+    if (highlightIdx >= filteredOptions.length) {
+      setHighlightIdx(Math.max(0, filteredOptions.length - 1));
+    }
+  }, [filteredOptions.length, highlightIdx]);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
     if (!open) {
@@ -624,14 +686,15 @@ export function JiraMultiSelect(props: JiraMultiSelectProps) {
       return;
     }
 
+    const count = filteredOptions.length;
     switch (e.key) {
       case 'ArrowDown':
         e.preventDefault();
-        setHighlightIdx((i) => (i + 1) % Math.max(1, options.length));
+        if (count > 0) setHighlightIdx((i) => (i + 1) % count);
         break;
       case 'ArrowUp':
         e.preventDefault();
-        setHighlightIdx((i) => (i - 1 + options.length) % Math.max(1, options.length));
+        if (count > 0) setHighlightIdx((i) => (i - 1 + count) % count);
         break;
       case 'Home':
         e.preventDefault();
@@ -639,13 +702,13 @@ export function JiraMultiSelect(props: JiraMultiSelectProps) {
         break;
       case 'End':
         e.preventDefault();
-        setHighlightIdx(Math.max(0, options.length - 1));
+        setHighlightIdx(Math.max(0, count - 1));
         break;
       case 'Enter':
       case ' ':
         e.preventDefault();
-        if (options[highlightIdx]) {
-          toggleValue(options[highlightIdx].value);
+        if (filteredOptions[highlightIdx]) {
+          toggleValue(filteredOptions[highlightIdx].value);
         }
         break;
       case 'Escape':
@@ -659,7 +722,7 @@ export function JiraMultiSelect(props: JiraMultiSelectProps) {
   };
 
   const portalTarget = open ? resolvePortalContainer(triggerRef.current) : null;
-  const isActive = values.length > 0;
+  const isActive = activeOverride ?? values.length > 0;
   const triggerClass = [
     'jira_selectTrigger',
     isActive ? 'jira_selectTriggerActive' : '',
@@ -679,6 +742,7 @@ export function JiraMultiSelect(props: JiraMultiSelectProps) {
       aria-controls={open ? listId : undefined}
       aria-label={ariaLabel}
       className={triggerClass}
+      {...(dataAttr ? { [dataAttr]: '' } : {})}
       onClick={() => (open ? closeMenu() : openMenu())}
       onKeyDown={handleKeyDown}
     >
@@ -702,10 +766,12 @@ export function JiraMultiSelect(props: JiraMultiSelectProps) {
     </button>
   );
 
+  const canClear = allowClear && !singleLocked && values.length > 0;
+
   return (
     <>
       {tooltipText ? (
-        <JiraTooltip content={tooltipText} side="bottom" className="jira_multiSelectAnchor">
+        <JiraTooltip content={tooltipText} side="bottom" className={anchorClassName}>
           {triggerBtn}
         </JiraTooltip>
       ) : (
@@ -722,23 +788,51 @@ export function JiraMultiSelect(props: JiraMultiSelectProps) {
               bottom: menuStyle.bottom,
               left: menuStyle.left,
               minWidth: menuStyle.minWidth,
+              maxWidth: menuStyle.maxWidth,
               maxHeight: menuStyle.maxHeight,
             }}
           >
             <div className="jira_multiMenuHead">
-              <span className="jira_multiMenuCount">已选 {values.length} 项</span>
-              <button
-                type="button"
-                className="jira_multiClearBtn"
-                disabled={values.length === 0}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  if (values.length > 0) onChange([]);
-                }}
-              >
-                清空
-              </button>
+              <span className="jira_multiMenuCount">
+                {headerSummary ?? `已选 ${values.length} 项`}
+              </span>
+              {allowClear && (
+                <button
+                  type="button"
+                  className="jira_multiClearBtn"
+                  disabled={!canClear}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    if (canClear) onChange([]);
+                  }}
+                >
+                  清空
+                </button>
+              )}
             </div>
+            {searchable && (
+              <div className="jira_multiSearchWrap">
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  className="jira_multiSearchInput"
+                  placeholder="搜索项目 KEY 或名称…"
+                  aria-label="搜索可选项"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setHighlightIdx(0);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      closeMenu();
+                      triggerRef.current?.focus();
+                    }
+                  }}
+                />
+              </div>
+            )}
             <ul
               id={listId}
               role="listbox"
@@ -746,53 +840,64 @@ export function JiraMultiSelect(props: JiraMultiSelectProps) {
               aria-label={ariaLabel}
               className="jira_multiList"
             >
-              {options.map((opt, idx) => {
-                const isSelected = selectedSet.has(opt.value);
-                const isHighlighted = idx === highlightIdx;
-                return (
-                  <li
-                    key={`${opt.value}-${idx}`}
-                    role="option"
-                    aria-selected={isSelected}
-                    className={
-                      isSelected
-                        ? 'jira_selectOption jira_selectOptionSelected'
-                        : isHighlighted
-                          ? 'jira_selectOption jira_selectOptionHover'
-                          : 'jira_selectOption'
-                    }
-                    onMouseEnter={() => setHighlightIdx(idx)}
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      toggleValue(opt.value);
-                    }}
-                  >
-                    <span className="jira_multiOptionMain">
-                      <span
-                        className={
-                          isSelected
-                            ? 'jira_multiCheckbox jira_multiCheckboxChecked'
-                            : 'jira_multiCheckbox'
-                        }
-                        aria-hidden="true"
-                      >
-                        {isSelected && (
-                          <svg width="10" height="10" viewBox="0 0 24 24" fill="none">
-                            <path
-                              d="M5 13l4 4L19 7"
-                              stroke="currentColor"
-                              strokeWidth="2.8"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            />
-                          </svg>
+              {filteredOptions.length === 0 ? (
+                <li className="jira_multiEmpty" role="presentation">
+                  {emptyText}
+                </li>
+              ) : (
+                filteredOptions.map((opt, idx) => {
+                  const isSelected = selectedSet.has(opt.value);
+                  const isHighlighted = idx === highlightIdx;
+                  const showSub = Boolean(opt.sublabel && opt.sublabel !== opt.label);
+                  return (
+                    <li
+                      key={`${opt.value}-${idx}`}
+                      role="option"
+                      aria-selected={isSelected}
+                      aria-disabled={singleLocked || undefined}
+                      className={
+                        isSelected
+                          ? 'jira_selectOption jira_selectOptionSelected'
+                          : isHighlighted
+                            ? 'jira_selectOption jira_selectOptionHover'
+                            : 'jira_selectOption'
+                      }
+                      onMouseEnter={() => setHighlightIdx(idx)}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        toggleValue(opt.value);
+                      }}
+                    >
+                      <span className="jira_multiOptionMain">
+                        <span
+                          className={
+                            isSelected
+                              ? 'jira_multiCheckbox jira_multiCheckboxChecked'
+                              : 'jira_multiCheckbox'
+                          }
+                          aria-hidden="true"
+                        >
+                          {isSelected && (
+                            <svg width="10" height="10" viewBox="0 0 24 24" fill="none">
+                              <path
+                                d="M5 13l4 4L19 7"
+                                stroke="currentColor"
+                                strokeWidth="2.8"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            </svg>
+                          )}
+                        </span>
+                        <span className="jira_selectOptionText">{opt.label}</span>
+                        {showSub && (
+                          <span className="jira_selectOptionSub">{opt.sublabel}</span>
                         )}
                       </span>
-                      <span className="jira_selectOptionText">{opt.label}</span>
-                    </span>
-                  </li>
-                );
-              })}
+                    </li>
+                  );
+                })
+              )}
             </ul>
           </div>,
           portalTarget,

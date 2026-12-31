@@ -13,6 +13,7 @@ import {
   type UserDto,
   type WorklogDto,
 } from '../api.js';
+import { applyProjectFilterToScope } from '../filterJql.js';
 import { formatDateTime } from '../formatters.js';
 import {
   JiraPanelLoadingOverlay,
@@ -54,6 +55,7 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
     workspaceName,
     sessionId,
     binding,
+    selectedProjectKeys,
     connectionName,
     connectionBaseUrl,
     visible,
@@ -64,8 +66,20 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
     onLoadingChange,
   } = queryCtx;
 
-  const bindingKey = useMemo(() => (binding ? JSON.stringify(binding) : ''), [binding]);
-  const projectKey = useMemo(() => resolveBindingProjectKey(binding), [binding]);
+  const effectiveScope = useMemo(
+    () => (binding ? (applyProjectFilterToScope(binding, selectedProjectKeys ?? []) ?? binding) : null),
+    [binding, selectedProjectKeys],
+  );
+  const effectiveScopeKey = useMemo(
+    () => (effectiveScope ? JSON.stringify(effectiveScope) : ''),
+    [effectiveScope],
+  );
+  const projectKey = useMemo(() => {
+    const selected = selectedProjectKeys ?? [];
+    if (selected.length === 1) return selected[0];
+    if (selected.length > 1) return undefined;
+    return resolveBindingProjectKey(binding);
+  }, [binding, selectedProjectKeys]);
 
   const [buffer, setBuffer] = useState<ActivityBufferState>(createActivityBufferState);
   const [loading, setLoading] = useState(false);
@@ -110,7 +124,7 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
     onSubContextChange(sub);
   }, [projectKey, detailKey, workspaceId, onSubContextChange]);
 
-  // Full in-memory reset on workspace / binding / connection change (no persistent cache)
+  // Full in-memory reset on workspace / binding / project filter / connection change (no persistent cache)
   useEffect(() => {
     streamChannelRef.current.abort();
     detailChannelRef.current.abort();
@@ -130,7 +144,7 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
     atTopRef.current = true;
     lastProbeSignalRef.current = probeSignal;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceId, bindingKey, connectionName]);
+  }, [workspaceId, effectiveScopeKey, connectionName]);
 
   // Current-user identity for 「与我相关」 local filter
   useEffect(() => {
@@ -143,7 +157,7 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
       .then((u) => setMyself(u))
       .catch(() => setMyself(null));
     return () => ctrl.abort();
-  }, [workspaceId, binding, bindingKey, connectionName]);
+  }, [workspaceId, Boolean(binding), connectionName]);
 
   const fetchPage = useCallback(
     async (
@@ -153,7 +167,7 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
     ): Promise<ActivityPage> =>
       fetchActivity(
         {
-          scope: binding!,
+          scope: effectiveScope!,
           startAt,
           ...ACTIVITY_FETCH_OPTS,
           ...(extra?.maxEvents ? { maxEvents: extra.maxEvents } : {}),
@@ -161,7 +175,7 @@ export function ActivityTab(props: { queryCtx: PanelQueryContext }) {
         },
         signal,
       ),
-    [binding, connectionName, bindingKey],
+    [effectiveScope, connectionName, effectiveScopeKey],
   );
 
   const loadInitial = useCallback(

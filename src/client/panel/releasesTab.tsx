@@ -50,6 +50,14 @@ export interface ReleaseProjectResolution {
   projects: string[];
 }
 
+export interface VersionWithProject {
+  projectKey: string;
+  version: ProjectVersion;
+}
+
+const MULTI_PROJECT_VERSIONS_CONCURRENCY = 4;
+const MULTI_PROJECT_VERSIONS_MAX_PER_PROJECT = 100;
+
 /** Resolves candidate project keys from the workspace binding (C-05/C-10). */
 export function resolveReleaseProjects(
   binding: WorkspaceBinding | null,
@@ -63,6 +71,89 @@ export function resolveReleaseProjects(
   if (projects.length === 1) return { kind: 'single-jql', projects };
   if (projects.length > 1) return { kind: 'multi-jql', projects };
   return { kind: 'degraded', projects: [] };
+}
+
+/**
+ * Resolves effective project keys for Releases by overlaying top-bar multi-selected project keys
+ * on top of the workspace binding. Unbound workspaces always return degraded (C-05).
+ */
+export function resolveEffectiveReleaseProjects(
+  binding: WorkspaceBinding | null,
+  catalog: readonly ProjectDto[] = [],
+  selectedProjectKeys: readonly string[] = [],
+): ReleaseProjectResolution {
+  if (!binding) return { kind: 'degraded', projects: [] };
+  const cleaned: string[] = [];
+  for (const raw of selectedProjectKeys) {
+    const key = raw.trim();
+    if (key && !cleaned.some((k) => k.toUpperCase() === key.toUpperCase())) {
+      cleaned.push(key);
+    }
+  }
+  if (cleaned.length > 0) {
+    if (binding.projectKey) {
+      return { kind: 'project', projects: [binding.projectKey] };
+    }
+    return {
+      kind: cleaned.length === 1 ? 'single-jql' : 'multi-jql',
+      projects: cleaned,
+    };
+  }
+  return resolveReleaseProjects(binding, catalog);
+}
+
+function releaseDateSortMs(raw: string | undefined): number {
+  if (!raw) return -Infinity;
+  const ms = Date.parse(raw);
+  return Number.isNaN(ms) ? -Infinity : ms;
+}
+
+/**
+ * Merges version batches from multiple projects sorted by releaseDate descending
+ * (undated versions last, deterministic tie-break by project batch order then item index).
+ */
+export function mergeMultiProjectVersions(
+  batches: ReadonlyArray<{ projectKey: string; items: readonly ProjectVersion[] }>,
+): VersionWithProject[] {
+  const flat: Array<VersionWithProject & { batchIdx: number; itemIdx: number }> = [];
+  for (let b = 0; b < batches.length; b++) {
+    const batch = batches[b];
+    for (let i = 0; i < batch.items.length; i++) {
+      flat.push({
+        projectKey: batch.projectKey,
+        version: batch.items[i],
+        batchIdx: b,
+        itemIdx: i,
+      });
+    }
+  }
+  flat.sort((a, b) => {
+    const da = releaseDateSortMs(a.version.releaseDate);
+    const db = releaseDateSortMs(b.version.releaseDate);
+    if (da !== db) return db - da;
+    if (a.batchIdx !== b.batchIdx) return a.batchIdx - b.batchIdx;
+    return a.itemIdx - b.itemIdx;
+  });
+  return flat.map(({ projectKey, version }) => ({ projectKey, version }));
+}
+
+/** Slices merged multi-project versions for client-side pagination. */
+export function sliceVersionPage(
+  items: readonly VersionWithProject[],
+  page: number,
+  pageSize: number,
+): { items: VersionWithProject[]; total: number; hasMore: boolean; page: number } {
+  const total = items.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const clampedPage = Math.max(1, Math.min(page, totalPages));
+  const start = (clampedPage - 1) * pageSize;
+  const sliced = items.slice(start, start + pageSize);
+  return {
+    items: sliced,
+    total,
+    hasMore: start + sliced.length < total,
+    page: clampedPage,
+  };
 }
 
 /**
@@ -104,6 +195,7 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
     sessionId,
     binding,
     projectCatalog,
+    selectedProjectKeys,
     connectionName,
     connectionBaseUrl,
     visible,
@@ -117,19 +209,19 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
   } = queryCtx;
 
   const resolution = useMemo(
-    () => resolveReleaseProjects(binding, projectCatalog),
-    [binding, projectCatalog],
+    () => resolveEffectiveReleaseProjects(binding, projectCatalog, selectedProjectKeys),
+    [binding, projectCatalog, selectedProjectKeys],
   );
+  const effectiveProjects = resolution.projects;
+  const effectiveProjectsKey = effectiveProjects.join(',');
+  const isMultiProject = effectiveProjects.length > 1;
   const bindingKey = useMemo(() => (binding ? JSON.stringify(binding) : ''), [binding]);
 
   const [statusFilter, setStatusFilter] = useState<ReleaseStatus>('unreleased');
-  const [selectedProject, setSelectedProject] = useState<string | null>(
-    resolution.projects[0] ?? null,
-  );
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_VERSION_PAGE_SIZE);
   const [pageInput, setPageInput] = useState('1');
-  const [versions, setVersions] = useState<ProjectVersion[]>([]);
+  const [versions, setVersions] = useState<VersionWithProject[]>([]);
   const [totalVersions, setTotalVersions] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [counts, setCounts] = useState<Record<string, VersionIssueCounts>>({});
@@ -156,11 +248,7 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
   const bindingRef = useRef(binding);
   bindingRef.current = binding;
 
-  const activeProjectKey = resolveSelectedReleaseProject(
-    selectedProject,
-    resolution.projects,
-  );
-
+  const singleProjectKey = effectiveProjects.length === 1 ? effectiveProjects[0] : undefined;
   const totalPages = Math.max(1, Math.ceil(totalVersions / pageSize));
 
   useEffect(() => {
@@ -177,9 +265,8 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
     setPageInput(String(target));
   };
 
-  // Reset project selection, pagination, counts & drill on binding/workspace change
+  // Reset pagination, counts & drill on binding/workspace change
   useEffect(() => {
-    setSelectedProject(resolution.projects[0] ?? null);
     setPage(1);
     setTotalVersions(0);
     setHasMore(false);
@@ -196,27 +283,23 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceId, bindingKey, connectionName]);
 
-  // Clear counts and reset page only when switching active project (never during in-place refresh)
+  // Clear counts, reset page, and exit drill if the drilled project is deselected
   useEffect(() => {
     setCounts({});
     setPage(1);
-  }, [activeProjectKey]);
+    setDrill((prev) =>
+      prev && !effectiveProjects.includes(prev.projectKey) ? null : prev,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveProjectsKey]);
 
-  // Scroll version list back to top when page, pageSize, statusFilter or project changes
+  // Scroll version list back to top when page, pageSize, statusFilter or effective projects change
   useEffect(() => {
     if (l1ScrollRef.current) {
       l1ScrollRef.current.scrollTop = 0;
     }
     l1ScrollTopRef.current = 0;
-  }, [page, pageSize, statusFilter, activeProjectKey]);
-
-  // Auto-reset the target project when the parsed project list changes
-  useEffect(() => {
-    setSelectedProject((prev) => {
-      const next = resolveSelectedReleaseProject(prev, resolution.projects) ?? null;
-      return prev === next ? prev : next;
-    });
-  }, [resolution.projects]);
+  }, [page, pageSize, statusFilter, effectiveProjectsKey]);
 
   // Report sub-context to panelHost for dynamic top-bar external link
   useEffect(() => {
@@ -231,11 +314,13 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
           ? { level: 'L3', issueKey: drill.detailKey }
           : { level: 'L2' }),
       };
-    } else if (activeProjectKey) {
-      sub = { projectKey: activeProjectKey, level: 'L1' };
+    } else if (singleProjectKey) {
+      sub = { projectKey: singleProjectKey, level: 'L1' };
+    } else if (effectiveProjects.length > 1) {
+      sub = { level: 'L1' };
     }
     onSubContextChange(sub);
-  }, [activeProjectKey, drill, onSubContextChange]);
+  }, [singleProjectKey, effectiveProjects.length, drill, onSubContextChange]);
 
   // Restore L1 scroll position when returning from L2/L3
   useEffect(() => {
@@ -248,7 +333,12 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
     async (opts?: { silent?: boolean }) => {
       // C-05: no workspace / no binding / no resolved project -> no query
       const curBinding = bindingRef.current;
-      if (!workspaceId || !curBinding || !activeProjectKey || resolution.kind === 'degraded') {
+      if (
+        !workspaceId ||
+        !curBinding ||
+        effectiveProjects.length === 0 ||
+        resolution.kind === 'degraded'
+      ) {
         setVersions([]);
         setTotalVersions(0);
         setHasMore(false);
@@ -265,34 +355,96 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
         setError(null);
       }
       try {
-        const res = await listVersions(
-          {
-            projectKey: activeProjectKey,
-            status: statusFilter,
-            startAt: (page - 1) * pageSize,
-            maxResults: pageSize,
-            connection: connectionName,
-          },
-          signal,
-        );
-        if (!versionsChannelRef.current.isCurrent(seq)) return;
-        const nextTotalPages = Math.max(1, Math.ceil(res.total / pageSize));
-        if (res.total > 0 && page > nextTotalPages) {
-          setTotalVersions(res.total);
-          setPage(nextTotalPages);
-          return;
+        let visibleItems: VersionWithProject[] = [];
+        let nextTotal = 0;
+        let nextHasMore = false;
+
+        if (effectiveProjects.length === 1) {
+          const projKey = effectiveProjects[0];
+          const res = await listVersions(
+            {
+              projectKey: projKey,
+              status: statusFilter,
+              startAt: (page - 1) * pageSize,
+              maxResults: pageSize,
+              connection: connectionName,
+            },
+            signal,
+          );
+          if (!versionsChannelRef.current.isCurrent(seq)) return;
+          const nextTotalPages = Math.max(1, Math.ceil(res.total / pageSize));
+          if (res.total > 0 && page > nextTotalPages) {
+            setTotalVersions(res.total);
+            setPage(nextTotalPages);
+            return;
+          }
+          visibleItems = res.items.map((version) => ({ projectKey: projKey, version }));
+          nextTotal = res.total;
+          nextHasMore = res.hasMore;
+        } else {
+          // Bounded-concurrency aggregation across multiple selected/bound projects
+          const batches: Array<{ projectKey: string; items: ProjectVersion[] }> = new Array(
+            effectiveProjects.length,
+          );
+          let cursor = 0;
+          let successCount = 0;
+          let firstError: unknown = null;
+
+          const worker = async () => {
+            while (cursor < effectiveProjects.length) {
+              const idx = cursor++;
+              const projKey = effectiveProjects[idx];
+              try {
+                const res = await listVersions(
+                  {
+                    projectKey: projKey,
+                    status: statusFilter,
+                    startAt: 0,
+                    maxResults: MULTI_PROJECT_VERSIONS_MAX_PER_PROJECT,
+                    connection: connectionName,
+                  },
+                  signal,
+                );
+                batches[idx] = { projectKey: projKey, items: res.items };
+                successCount++;
+              } catch (err) {
+                if (err instanceof Error && err.name === 'AbortError') throw err;
+                if (firstError === null) firstError = err;
+                batches[idx] = { projectKey: projKey, items: [] };
+              }
+            }
+          };
+
+          const workerCount = Math.min(MULTI_PROJECT_VERSIONS_CONCURRENCY, effectiveProjects.length);
+          await Promise.all(Array.from({ length: workerCount }, () => worker()));
+          if (!versionsChannelRef.current.isCurrent(seq)) return;
+          if (successCount === 0 && firstError !== null) {
+            throw firstError;
+          }
+
+          const merged = mergeMultiProjectVersions(batches.filter(Boolean));
+          const sliced = sliceVersionPage(merged, page, pageSize);
+          if (sliced.page !== page) {
+            setTotalVersions(sliced.total);
+            setPage(sliced.page);
+            return;
+          }
+          visibleItems = sliced.items;
+          nextTotal = sliced.total;
+          nextHasMore = sliced.hasMore;
         }
-        setVersions(res.items);
-        setTotalVersions(res.total);
-        setHasMore(res.hasMore);
+
+        setVersions(visibleItems);
+        setTotalVersions(nextTotal);
+        setHasMore(nextHasMore);
         if (silent) setError(null);
-        if (res.items.length === 0) {
+        if (visibleItems.length === 0) {
           return;
         }
 
         const { seq: countSeq, signal: countSignal } = countsChannelRef.current.begin();
         const result = await fetchVersionCountsBounded(
-          res.items.map((v) => v.id),
+          visibleItems.map((item) => item.version.id),
           (versionId, sig) => fetchVersionCounts(versionId, connectionName, sig),
           {
             signal: countSignal,
@@ -320,7 +472,16 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
         if (versionsChannelRef.current.isCurrent(seq)) setLoading(false);
       }
     },
-    [workspaceId, bindingKey, activeProjectKey, resolution.kind, statusFilter, page, pageSize, connectionName],
+    [
+      workspaceId,
+      bindingKey,
+      effectiveProjectsKey,
+      resolution.kind,
+      statusFilter,
+      page,
+      pageSize,
+      connectionName,
+    ],
   );
 
   useEffect(() => {
@@ -329,21 +490,21 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
 
   // Silent polling only while L1 is active and visible; paused on L2/L3 or inactive tab
   useEffect(() => {
-    if (!isActive || !visible || drill !== null || !activeProjectKey) return;
+    if (!isActive || !visible || drill !== null || effectiveProjects.length === 0) return;
     const timer = setInterval(() => {
       void loadVersions({ silent: true });
     }, refreshIntervalMs);
     return () => clearInterval(timer);
-  }, [isActive, visible, drill, activeProjectKey, refreshIntervalMs, loadVersions]);
+  }, [isActive, visible, drill, effectiveProjectsKey, refreshIntervalMs, loadVersions]);
 
   // Silent background probe when returning to this tab after >= refreshIntervalMs
   useEffect(() => {
     if (probeSignal === lastProbeSignalRef.current) return;
     lastProbeSignalRef.current = probeSignal;
-    if (drill === null && activeProjectKey) {
+    if (drill === null && effectiveProjects.length > 0) {
       void loadVersions({ silent: true });
     }
-  }, [probeSignal, drill, activeProjectKey, loadVersions]);
+  }, [probeSignal, drill, effectiveProjectsKey, loadVersions]);
 
   // Active-tab second-row refresh: only the active tab's token increments
   useEffect(() => {
@@ -466,7 +627,7 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
             <div className="jira_emptyState">
               <div className="jira_emptyTitle">无法从当前 JQL 确定项目</div>
               <div className="jira_muted">
-                版本列表需要明确的项目范围，未指定项目时不发起查询。请通过顶栏「修改绑定」指定项目，或在下方直接补充项目条件。
+                版本列表需要明确的项目范围，未指定项目时不发起查询。可在顶栏项目下拉框直接选择项目，或通过「修改绑定」/ 下方入口指定项目。
               </div>
               <div className="jira_releaseDegradedActions">
                 <button
@@ -560,25 +721,6 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
         aria-hidden={drill !== null || undefined}
       >
         <div className="jira_releaseFilterBar" data-dsh-jira-panel-release-filters="">
-          {resolution.kind === 'multi-jql' && (
-            <div className="jira_releaseProjectPicker">
-              <span className="jira_muted">目标项目</span>
-              <JiraSelect
-                ariaLabel="切换发布版本项目"
-                value={activeProjectKey ?? ''}
-                options={resolution.projects.map((key) => ({ value: key, label: key }))}
-                compact
-                placement="bottom"
-                className="jira_releaseProjectSelect"
-                dataAttr="data-dsh-jira-panel-release-project-select"
-                onChange={(val) => {
-                  setSelectedProject(val);
-                  setPage(1);
-                }}
-              />
-            </div>
-          )}
-
           <div className="jira_releaseStatusPills" role="tablist" aria-label="版本状态筛选">
             {STATUS_FILTERS.map((item) => (
               <button
@@ -625,7 +767,8 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
               </div>
             ) : (
               <div className="jira_versionList" data-dsh-jira-panel-version-list="">
-                {versions.map((version) => {
+                {versions.map((item) => {
+                  const { projectKey: itemProjectKey, version } = item;
                   const c = counts[version.id];
                   const resolved = c?.issuesResolvedCount ?? 0;
                   const unresolved = c?.issuesUnresolvedCount ?? 0;
@@ -633,23 +776,31 @@ export function ReleasesTab(props: { queryCtx: PanelQueryContext }) {
                   const pct = total > 0 ? Math.round((resolved / total) * 100) : 0;
                   return (
                     <div
-                      key={version.id}
+                      key={`${itemProjectKey}-${version.id}`}
                       role="button"
                       tabIndex={0}
                       className="jira_versionCard"
                       onClick={() => {
                         l1ScrollTopRef.current = l1ScrollRef.current?.scrollTop ?? 0;
-                        setDrill({ projectKey: activeProjectKey!, version, detailKey: null });
+                        setDrill({ projectKey: itemProjectKey, version, detailKey: null });
                       }}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
                           l1ScrollTopRef.current = l1ScrollRef.current?.scrollTop ?? 0;
-                          setDrill({ projectKey: activeProjectKey!, version, detailKey: null });
+                          setDrill({ projectKey: itemProjectKey, version, detailKey: null });
                         }
                       }}
                     >
                       <div className="jira_versionCardTop">
+                        {isMultiProject && (
+                          <span
+                            className="jira_badge jira_badgeProjectKey"
+                            data-dsh-jira-panel-version-project=""
+                          >
+                            {itemProjectKey}
+                          </span>
+                        )}
                         <span className="jira_versionName">{version.name}</span>
                         <span className={versionStatusBadgeClass(version)}>
                           {versionStatusLabel(version)}

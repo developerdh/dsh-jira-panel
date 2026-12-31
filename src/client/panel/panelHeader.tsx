@@ -1,11 +1,22 @@
 import { IssueBoardIcon } from '../ui/panelIcon.js';
-import { JiraTooltip } from '../ui/primitives.js';
-import type { PanelContext } from './panelContext.js';
+import { JiraMultiSelect, JiraTooltip, type JiraSelectOption } from '../ui/primitives.js';
+import {
+  formatProjectFilterTrigger,
+  type PanelContext,
+  type PanelContextProject,
+} from './panelContext.js';
 import { PANEL_TABS, type TabExternalLink, type TabFilterToggleState } from './tabs.js';
 import type { PanelTabId, TabSubContext } from './tabKeepAlive.js';
 
 export interface PanelHeaderProps {
   context: PanelContext;
+  /** Whether the current workspace has an active binding (C-05: unbound hides project dropdown). */
+  hasBinding?: boolean;
+  /** Selectable project options for the top-bar Project KEY dropdown (defaults to `context.projects`). */
+  projectOptions?: readonly PanelContextProject[];
+  /** Currently selected project keys in the top-bar dropdown (empty = unfiltered binding scope). */
+  selectedProjectKeys?: readonly string[];
+  onSelectedProjectKeysChange?: (nextKeys: string[]) => void;
   externalLink: TabExternalLink | null;
   sheetId: string;
   settingsOpen: boolean;
@@ -18,6 +29,10 @@ export interface PanelHeaderProps {
 export function PanelHeader(props: PanelHeaderProps) {
   const {
     context,
+    hasBinding = context.mode !== 'none' || context.isJql,
+    projectOptions = context.projects,
+    selectedProjectKeys = [],
+    onSelectedProjectKeysChange,
     externalLink,
     sheetId,
     settingsOpen,
@@ -26,6 +41,22 @@ export function PanelHeader(props: PanelHeaderProps) {
     onToggleSettings,
   } = props;
   const isPlaceholderNone = context.mode === 'none' && !context.customLabel;
+  const isSingleMode = context.mode === 'single';
+  const effectiveValues =
+    isSingleMode && projectOptions[0] ? [projectOptions[0].key] : selectedProjectKeys;
+  const trigger = formatProjectFilterTrigger(context.mode, projectOptions, selectedProjectKeys);
+  const dropdownOptions: JiraSelectOption[] = projectOptions.map((p) => ({
+    value: p.key,
+    label: p.key,
+    ...(p.name && p.name !== p.key ? { sublabel: p.name } : {}),
+  }));
+  const headerSummary = isSingleMode
+    ? '已选 1 项'
+    : selectedProjectKeys.length > 0
+      ? `已选 ${selectedProjectKeys.length} 项`
+      : context.mode === 'multiple'
+        ? `全部项目（${projectOptions.length}）`
+        : '未筛选（全部）';
 
   return (
     <header className="jira_topBar" data-dsh-jira-panel-header="">
@@ -54,12 +85,34 @@ export function PanelHeader(props: PanelHeaderProps) {
           </span>
         </JiraTooltip>
 
-        {context.keyBadge && (
-          <JiraTooltip content={context.keyBadgeTooltip} side="bottom">
-            <span className="jira_contextKeyBadge" data-dsh-jira-panel-context-key="">
-              {context.keyBadge}
-            </span>
-          </JiraTooltip>
+        {hasBinding && (
+          <JiraMultiSelect
+            values={effectiveValues}
+            options={dropdownOptions}
+            placeholder={trigger.label}
+            displayLabel={trigger.label}
+            tooltip={trigger.tooltip ?? null}
+            headerSummary={headerSummary}
+            emptyText="暂无可选项目"
+            ariaLabel="按项目 KEY 筛选"
+            placement="bottom"
+            dataAttr="data-dsh-jira-panel-context-key"
+            anchorClassName="jira_contextKeyAnchor"
+            className={
+              trigger.isMuted
+                ? 'jira_contextKeySelect jira_contextKeySelectMuted'
+                : 'jira_contextKeySelect'
+            }
+            active={trigger.isFiltered}
+            singleLocked={isSingleMode}
+            allowClear={!isSingleMode}
+            searchable={projectOptions.length > 8}
+            onChange={(next) => {
+              if (!isSingleMode) {
+                onSelectedProjectKeysChange?.(next);
+              }
+            }}
+          />
         )}
 
         {context.isJql && (

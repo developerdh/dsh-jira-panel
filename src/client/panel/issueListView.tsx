@@ -98,6 +98,8 @@ export interface IssueListViewProps {
   initialFilter?: IssueListFilter;
   /** When true, lifts the filter toggle button to Row 2 TabBar (left of refresh) instead of rendering inside content. */
   liftFilterToggleToTabBar?: boolean;
+  /** When true, changing `scope` within the same workspace/binding keeps local filters intact while resetting to page 1. */
+  preserveFilterOnScopeChange?: boolean;
   statusesProjectKey?: string;
   emptyText?: string;
   showFixVersions?: boolean;
@@ -119,6 +121,7 @@ export function IssueListView(props: IssueListViewProps) {
     showFilterToggle = true,
     showRefreshButton = false,
     liftFilterToggleToTabBar = false,
+    preserveFilterOnScopeChange = false,
     statusesProjectKey,
     emptyText,
     showFixVersions = true,
@@ -218,7 +221,7 @@ export function IssueListView(props: IssueListViewProps) {
     return () => clearTimeout(timer);
   }, [keywordInput, filter.keyword]);
 
-  // Reset pagination, filters, detail view, and editing state ONLY on workspace/binding/scope change
+  // Full reset when workspace or binding changes
   useEffect(() => {
     listChannelRef.current.abort();
     detailChannelRef.current.abort();
@@ -242,7 +245,34 @@ export function IssueListView(props: IssueListViewProps) {
       setListError(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceId, bindingKey, scopeKey, initialFilterCollapsed]);
+  }, [workspaceId, bindingKey, initialFilterCollapsed]);
+
+  // Scope-only change (e.g. top-bar project filter or Releases L2 version switch)
+  const prevScopeKeyRef = useRef(scopeKey);
+  useEffect(() => {
+    if (prevScopeKeyRef.current === scopeKey) return;
+    prevScopeKeyRef.current = scopeKey;
+    listChannelRef.current.abort();
+    detailChannelRef.current.abort();
+    setListLoading(false);
+    setDetailLoading(false);
+    setPage(1);
+    lastScrollTopRef.current = 0;
+    scrollAccumRef.current = 0;
+    setSelectedKey(null);
+    onDetailKeyChange?.(null);
+    setDetailIssue(null);
+    setDetailComments([]);
+    setDetailWorklogs([]);
+    setDetailError(null);
+    setListDirty(false);
+    if (!preserveFilterOnScopeChange) {
+      setKeywordInput('');
+      setFilter(initialFilter);
+      setFilterCollapsed(initialFilterCollapsed);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scopeKey, preserveFilterOnScopeChange]);
 
   const filterKey = useMemo(() => JSON.stringify(filter), [filter]);
   const filterActive = useMemo(() => hasActiveFilter(filter), [filter]);

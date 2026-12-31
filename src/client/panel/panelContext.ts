@@ -102,3 +102,125 @@ export function resolvePanelContext(
     keyBadgeTooltip: formatContextKeyTooltip(projects),
   };
 }
+
+/**
+ * Resolves selectable project options for the top-bar Project KEY multi-select dropdown:
+ * - Unbound (`hasBinding === false`) -> [] (C-05: no dropdown, no query)
+ * - `single` / `multiple` -> projects derived from binding
+ * - `none` (bound JQL without project clause) -> deduplicated project catalog
+ */
+export function resolveSelectableProjects(
+  context: PanelContext,
+  hasBinding: boolean,
+  catalog: readonly ProjectDto[] = [],
+): PanelContextProject[] {
+  if (!hasBinding) return [];
+  if (context.mode === 'single' || context.mode === 'multiple') {
+    return [...context.projects];
+  }
+  const seen = new Set<string>();
+  const out: PanelContextProject[] = [];
+  for (const p of catalog) {
+    const key = p.key.trim();
+    if (!key) continue;
+    const upper = key.toUpperCase();
+    if (seen.has(upper)) continue;
+    seen.add(upper);
+    out.push({ key, name: p.name?.trim() || key });
+  }
+  return out;
+}
+
+/**
+ * Filters and normalizes selected project keys against available options,
+ * returning canonical option keys deduplicated in `options` order.
+ */
+export function sanitizeSelectedProjectKeys(
+  selected: readonly string[],
+  options: readonly PanelContextProject[],
+): string[] {
+  if (selected.length === 0 || options.length === 0) return [];
+  const selectedUpper = new Set(selected.map((k) => k.trim().toUpperCase()).filter(Boolean));
+  const out: string[] = [];
+  for (const opt of options) {
+    if (selectedUpper.has(opt.key.toUpperCase())) {
+      out.push(opt.key);
+    }
+  }
+  return out;
+}
+
+/**
+ * Returns the effective active project keys for views such as Releases and external links:
+ * explicit top-bar selection takes precedence; otherwise falls back to binding-derived projects.
+ */
+export function resolveEffectiveProjectKeys(
+  context: PanelContext,
+  selectedKeys: readonly string[],
+): string[] {
+  if (selectedKeys.length > 0) return [...selectedKeys];
+  return context.projects.map((p) => p.key);
+}
+
+export interface ProjectFilterTriggerDisplay {
+  label: string;
+  tooltip: string | undefined;
+  isFiltered: boolean;
+  isMuted: boolean;
+}
+
+/** Computes trigger label, tooltip and visual state for the top-bar Project KEY dropdown. */
+export function formatProjectFilterTrigger(
+  mode: PanelContextMode,
+  options: readonly PanelContextProject[],
+  selectedKeys: readonly string[],
+): ProjectFilterTriggerDisplay {
+  if (mode === 'single') {
+    const key = options[0]?.key ?? '';
+    return {
+      label: key,
+      tooltip: key || undefined,
+      isFiltered: false,
+      isMuted: false,
+    };
+  }
+
+  if (mode === 'multiple') {
+    if (selectedKeys.length === 0) {
+      return {
+        label: formatContextKeyBadge(options) ?? '',
+        tooltip: formatContextKeyTooltip(options),
+        isFiltered: false,
+        isMuted: false,
+      };
+    }
+    return {
+      label:
+        selectedKeys.length === 1
+          ? selectedKeys[0]
+          : `${selectedKeys[0]} +${selectedKeys.length - 1}`,
+      tooltip: selectedKeys.join('、'),
+      isFiltered: true,
+      isMuted: false,
+    };
+  }
+
+  // `none` mode (bound JQL without explicit project condition)
+  if (selectedKeys.length === 0) {
+    return {
+      label: '筛选项目',
+      tooltip: '按项目 KEY 筛选（支持多选）',
+      isFiltered: false,
+      isMuted: true,
+    };
+  }
+  return {
+    label:
+      selectedKeys.length === 1
+        ? selectedKeys[0]
+        : `${selectedKeys[0]} +${selectedKeys.length - 1}`,
+    tooltip: selectedKeys.join('、'),
+    isFiltered: true,
+    isMuted: false,
+  };
+}

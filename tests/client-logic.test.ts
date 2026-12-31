@@ -28,10 +28,12 @@ import {
   statusBadgeClass,
 } from '../src/client/formatters.js';
 import {
+  applyProjectFilterToScope,
   composeFilteredScope,
   DEFAULT_ISSUE_FILTER,
   escapeJqlValue,
   hasActiveFilter,
+  prependProjectsToJql,
   splitTrailingOrderBy,
   STATUS_FILTER_OPEN,
 } from '../src/client/filterJql.js';
@@ -468,6 +470,36 @@ describe('client race protection, write watcher, slots & boundary checks (Tasks 
     ).toEqual({
       jql: '(project = "EAP" OR project = "OPS") AND text ~ "金仓" AND status in (10000, 10005, 3) AND issuetype in (10001, "自定义类型") AND (assignee = currentUser() OR assignee is EMPTY) ORDER BY created ASC',
     });
+
+    // Multi-project JQL prepending and top-bar scope filtering
+    expect(prependProjectsToJql('status != Done ORDER BY updated DESC', ['eap'])).toBe(
+      'project = "EAP" AND (status != Done) ORDER BY updated DESC',
+    );
+    expect(prependProjectsToJql('status != Done ORDER BY updated DESC', ['eap', 'ops', 'EAP'])).toBe(
+      'project in ("EAP", "OPS") AND (status != Done) ORDER BY updated DESC',
+    );
+    expect(prependProjectsToJql('status != Done', [])).toBeNull();
+    expect(prependProjectsToJql('status != Done', ['EAP', 'BAD KEY'])).toBeNull();
+
+    expect(applyProjectFilterToScope(null, ['EAP'])).toBeNull();
+    expect(applyProjectFilterToScope({ projectKey: 'EAP' }, ['EAP'])).toEqual({ projectKey: 'EAP' });
+    expect(applyProjectFilterToScope({ jql: 'status != Done' }, [])).toEqual({
+      jql: 'status != Done',
+    });
+    expect(
+      applyProjectFilterToScope(
+        { jql: 'project in (EAP, OPS) AND status != Done ORDER BY key DESC', label: '跨项目' },
+        ['OPS'],
+      ),
+    ).toEqual({
+      jql: 'project = "OPS" AND (project in (EAP, OPS) AND status != Done) ORDER BY key DESC',
+      label: '跨项目',
+    });
+    expect(
+      applyProjectFilterToScope({ jql: 'status != Done' }, ['EAP', 'OPS']),
+    ).toEqual({
+      jql: 'project in ("EAP", "OPS") AND (status != Done)',
+    });
   });
 
   it('uses custom dropdowns/tooltips instead of native select/datalist/title and labels update config cleanly', () => {
@@ -510,6 +542,16 @@ describe('client race protection, write watcher, slots & boundary checks (Tasks 
       }),
     ).toEqual({
       url: 'https://jira.example.com/issues/?jql=project%20%3D%20%22EAP%22%20AND%20status%20!%3D%20Done',
+      label: '在 Jira 中打开当前 JQL 查询',
+    });
+    expect(
+      resolveIssuesTabExternalUrl({
+        connectionBaseUrl: base,
+        binding: { jql: 'status != Done' },
+        selectedProjectKeys: ['EAP', 'OPS'],
+      }),
+    ).toEqual({
+      url: `https://jira.example.com/issues/?jql=${encodeURIComponent('project in ("EAP", "OPS") AND (status != Done)')}`,
       label: '在 Jira 中打开当前 JQL 查询',
     });
     expect(resolveIssuesTabExternalUrl({ connectionBaseUrl: base, binding: null })).toEqual({

@@ -13,7 +13,11 @@ import {
 import { SettingsCard } from '../settingsCard.js';
 import { JiraModalDialog, JiraTooltip } from '../ui/primitives.js';
 import { InlineBindingForm } from './inlineBindingForm.js';
-import { resolvePanelContext } from './panelContext.js';
+import {
+  resolvePanelContext,
+  resolveSelectableProjects,
+  sanitizeSelectedProjectKeys,
+} from './panelContext.js';
 import { PanelHeader, PanelTabBar, shouldShowTabBarRefresh } from './panelHeader.js';
 import { createRequestChannel } from './requestGuard.js';
 import { useSessionId } from './session.js';
@@ -45,6 +49,8 @@ import {
 } from './workspaceKeepAlive.js';
 import { registerWriteListener } from './writeListener.js';
 
+const EMPTY_PROJECT_KEYS: readonly string[] = [];
+
 export interface PanelBodyProps {
   ctx: ClientContext;
   visible: boolean;
@@ -68,6 +74,7 @@ interface WorkspacePanelContainerProps {
   entry: WorkspacePoolEntry;
   sessionId?: string;
   projectCatalog: readonly ProjectDto[];
+  selectedProjectKeys: readonly string[];
   connectionName?: string;
   connectionBaseUrl?: string;
   panelVisible: boolean;
@@ -88,6 +95,7 @@ const WorkspacePanelContainer = memo(function WorkspacePanelContainer(
     entry,
     sessionId,
     projectCatalog,
+    selectedProjectKeys,
     connectionName,
     connectionBaseUrl,
     panelVisible,
@@ -217,6 +225,7 @@ const WorkspacePanelContainer = memo(function WorkspacePanelContainer(
     sessionId,
     binding: entry.binding,
     projectCatalog,
+    selectedProjectKeys,
     connectionName,
     connectionBaseUrl,
     visible: effectiveVisible,
@@ -292,6 +301,7 @@ const WorkspacePanelContainer = memo(function WorkspacePanelContainer(
     prev.entry.workspaceName === next.entry.workspaceName &&
     prev.sessionId === next.sessionId &&
     prev.projectCatalog === next.projectCatalog &&
+    prev.selectedProjectKeys === next.selectedProjectKeys &&
     prev.connectionName === next.connectionName &&
     prev.connectionBaseUrl === next.connectionBaseUrl &&
     prev.panelVisible === next.panelVisible &&
@@ -316,6 +326,9 @@ export function PanelBody(props: PanelBodyProps) {
   const [binding, setBinding] = useState<WorkspaceBinding | null>(null);
   const [projectCatalog, setProjectCatalog] = useState<ProjectDto[]>([]);
   const [workspacePool, setWorkspacePool] = useState<WorkspacePoolEntry[]>([]);
+  const [selectedProjectKeysByKey, setSelectedProjectKeysByKey] = useState<
+    Record<string, string[]>
+  >({});
   const [chromeByKey, setChromeByKey] = useState<Record<string, WorkspaceChromeState>>({});
   const [refreshSignalByKey, setRefreshSignalByKey] = useState<Record<string, number>>({});
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -499,9 +512,9 @@ export function PanelBody(props: PanelBodyProps) {
       c.name.toLowerCase() === settings.defaultConnection.toLowerCase(),
   );
 
-  // Project catalog supplies full project names for top-bar shared context badges
+  // Project catalog supplies full project names and options for `none`-mode project filtering
   useEffect(() => {
-    if (!workspaceId || !binding) {
+    if (!binding) {
       setProjectCatalog([]);
       return;
     }
@@ -516,17 +529,48 @@ export function PanelBody(props: PanelBodyProps) {
       active = false;
       ctrl.abort();
     };
-  }, [workspaceId, Boolean(binding), activeConn?.name]);
+  }, [Boolean(binding), activeConn?.name]);
 
   const headerContext = useMemo(
     () => resolvePanelContext(binding, projectCatalog),
     [binding, projectCatalog],
+  );
+  const selectableProjects = useMemo(
+    () => resolveSelectableProjects(headerContext, binding !== null, projectCatalog),
+    [headerContext, binding, projectCatalog],
   );
 
   const refreshIntervalMs = settings?.panel.refreshIntervalMs ?? 15_000;
   const workspaceCacheSize = clampWorkspaceCacheSize(settings?.panel.workspaceCacheSize);
   const activeCacheKey = buildWorkspaceCacheKey(workspaceId, binding, activeConn?.name);
   activeCacheKeyRef.current = activeCacheKey;
+
+  const activeSelectedProjectKeys = useMemo<readonly string[]>(() => {
+    if (!activeCacheKey) return EMPTY_PROJECT_KEYS;
+    const raw = selectedProjectKeysByKey[activeCacheKey];
+    if (!raw || raw.length === 0) return EMPTY_PROJECT_KEYS;
+    // Preserve raw selection in `none` mode while projectCatalog is still loading
+    if (headerContext.mode === 'none' && projectCatalog.length === 0) {
+      return raw;
+    }
+    const sanitized = sanitizeSelectedProjectKeys(raw, selectableProjects);
+    return sanitized.length > 0 ? sanitized : EMPTY_PROJECT_KEYS;
+  }, [activeCacheKey, selectedProjectKeysByKey, headerContext.mode, projectCatalog.length, selectableProjects]);
+
+  const handleSelectedProjectKeysChange = useCallback(
+    (nextKeys: string[]) => {
+      const key = activeCacheKeyRef.current;
+      if (!key) return;
+      setSelectedProjectKeysByKey((prev) => {
+        const cur = prev[key] ?? [];
+        if (cur.length === nextKeys.length && cur.every((v, i) => v === nextKeys[i])) {
+          return prev;
+        }
+        return { ...prev, [key]: nextKeys };
+      });
+    },
+    [],
+  );
 
   // Touch LRU pool ONLY while panel is visible AND workspace resolution matches the current session
   useEffect(() => {
@@ -597,6 +641,7 @@ export function PanelBody(props: PanelBodyProps) {
         sessionId,
         binding,
         projectCatalog,
+        selectedProjectKeys: activeSelectedProjectKeys,
         connectionName: activeConn?.name,
         connectionBaseUrl: activeConn?.url,
         visible: visible && !settingsOpen,
@@ -623,6 +668,10 @@ export function PanelBody(props: PanelBodyProps) {
     <div className="jira_panelRoot" data-dsh-jira-panel-root="">
       <PanelHeader
         context={headerContext}
+        hasBinding={binding !== null}
+        projectOptions={selectableProjects}
+        selectedProjectKeys={activeSelectedProjectKeys}
+        onSelectedProjectKeysChange={handleSelectedProjectKeysChange}
         externalLink={activeChrome.externalLink}
         sheetId={sheetId}
         settingsOpen={settingsOpen}
@@ -649,6 +698,11 @@ export function PanelBody(props: PanelBodyProps) {
               entry={entry}
               sessionId={sessionId}
               projectCatalog={entry.cacheKey === activeCacheKey ? projectCatalog : []}
+              selectedProjectKeys={
+                entry.cacheKey === activeCacheKey
+                  ? activeSelectedProjectKeys
+                  : (selectedProjectKeysByKey[entry.cacheKey] ?? EMPTY_PROJECT_KEYS)
+              }
               connectionName={activeConn?.name}
               connectionBaseUrl={activeConn?.url}
               panelVisible={visible}

@@ -213,6 +213,52 @@ describe('three-tab keep-alive skeleton and dynamic external URLs (Tasks 2.1, 3.
       url: 'https://jira.example.com/issues/?jql=',
       label: '在 Jira 中打开 Issues 搜索',
     });
+    expect(
+      resolveActivityTabExternalUrl(
+        makeContext({
+          binding: { jql: 'status != Done' },
+          selectedProjectKeys: ['OPS'],
+          connectionBaseUrl: base,
+        }),
+      ),
+    ).toEqual({
+      url: 'https://jira.example.com/projects/OPS/summary',
+      label: '在 Jira 中打开 OPS 项目概要',
+    });
+    expect(
+      resolveActivityTabExternalUrl(
+        makeContext({
+          binding: { jql: 'status != Done' },
+          selectedProjectKeys: ['EAP', 'OPS'],
+          connectionBaseUrl: base,
+        }),
+      ),
+    ).toEqual({
+      url: `https://jira.example.com/issues/?jql=${encodeURIComponent('project in ("EAP", "OPS") AND (status != Done)')}`,
+      label: '在 Jira 中打开当前 JQL 查询',
+    });
+    expect(
+      resolveReleasesTabExternalUrl({
+        ...ctx,
+        binding: { jql: 'status != Done' },
+        selectedProjectKeys: ['OPS'],
+        tabSubContext: { level: 'L1' },
+      }),
+    ).toEqual({
+      url: 'https://jira.example.com/projects/OPS?selectedItem=com.atlassian.jira.jira-projects-plugin:release-page',
+      label: '在 Jira 中打开 OPS 的发布版本',
+    });
+    expect(
+      resolveReleasesTabExternalUrl({
+        ...ctx,
+        binding: { jql: 'status != Done' },
+        selectedProjectKeys: ['EAP', 'OPS'],
+        tabSubContext: { level: 'L1' },
+      }),
+    ).toEqual({
+      url: `https://jira.example.com/issues/?jql=${encodeURIComponent('project in ("EAP", "OPS") AND (status != Done)')}`,
+      label: '在 Jira 中打开当前 JQL 查询',
+    });
   });
 });
 
