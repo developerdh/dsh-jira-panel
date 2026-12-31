@@ -16,6 +16,7 @@ import {
   sanitizeSelectedProjectKeys,
 } from '../src/client/panel/panelContext.js';
 import { PanelHeader, PanelTabBar, shouldShowTabBarRefresh } from '../src/client/panel/panelHeader.js';
+import { isScrollAffectingAnchor } from '../src/client/ui/primitives.js';
 import {
   applyBindingSave,
   cancelBindingEdit,
@@ -668,5 +669,40 @@ describe('releases tab multi-project & no-project adaptation (Task 3.1)', () => 
     expect(src).toContain('<InlineBindingForm');
     // Read-only (C-14): no issue write operations in panel client
     expect(src).not.toMatch(/issue\.transitions|jira_add_comment|jira_assign_issue/);
+  });
+});
+
+describe('floating overlay scroll isolation (AI streaming chat auto-scroll guard)', () => {
+  it('only treats root or ancestor scroll targets as affecting the anchor', () => {
+    const anchor = { nodeName: 'BUTTON' } as unknown as HTMLElement;
+    const unrelatedChatPane = {
+      contains: () => false,
+    } as unknown as EventTarget;
+    const ancestorContainer = {
+      contains: (node: unknown) => node === anchor,
+    } as unknown as EventTarget;
+
+    expect(isScrollAffectingAnchor(unrelatedChatPane, null)).toBe(false);
+    expect(isScrollAffectingAnchor(null, anchor)).toBe(false);
+    expect(isScrollAffectingAnchor(unrelatedChatPane, anchor)).toBe(false);
+    expect(isScrollAffectingAnchor(ancestorContainer, anchor)).toBe(true);
+
+    const prevDoc = (globalThis as { document?: unknown }).document;
+    const fakeDoc = { documentElement: {}, body: {} };
+    (globalThis as { document?: unknown }).document = fakeDoc;
+    try {
+      expect(isScrollAffectingAnchor(fakeDoc as unknown as EventTarget, anchor)).toBe(true);
+      expect(isScrollAffectingAnchor(fakeDoc.documentElement as unknown as EventTarget, anchor)).toBe(true);
+      expect(isScrollAffectingAnchor(fakeDoc.body as unknown as EventTarget, anchor)).toBe(true);
+    } finally {
+      if (prevDoc === undefined) {
+        delete (globalThis as { document?: unknown }).document;
+      } else {
+        (globalThis as { document?: unknown }).document = prevDoc;
+      }
+    }
+
+    const primitivesSrc = stripComments(readSrc('ui/primitives.tsx'));
+    expect(primitivesSrc.match(/isScrollAffectingAnchor\(/g)?.length).toBeGreaterThanOrEqual(4);
   });
 });

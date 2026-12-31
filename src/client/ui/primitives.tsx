@@ -49,6 +49,30 @@ function resolvePortalContainer(anchorEl: HTMLElement | null): HTMLElement | nul
   return openDialog ?? document.body;
 }
 
+/**
+ * Returns true only when a scroll event's target can actually move `anchorEl`
+ * (root viewport/document or an ancestor container of `anchorEl`).
+ * Ignores unrelated sibling scroll containers such as the main chat stream.
+ */
+export function isScrollAffectingAnchor(
+  target: EventTarget | null,
+  anchorEl: HTMLElement | null,
+): boolean {
+  if (!anchorEl || !target) return false;
+  if (typeof window !== 'undefined' && target === window) return true;
+  if (
+    typeof document !== 'undefined' &&
+    (target === document || target === document.documentElement || target === document.body)
+  ) {
+    return true;
+  }
+  if (typeof Node !== 'undefined') {
+    return target instanceof Node && target.contains(anchorEl);
+  }
+  const maybeNode = target as { contains?: (node: unknown) => boolean };
+  return typeof maybeNode.contains === 'function' && maybeNode.contains(anchorEl);
+}
+
 export interface JiraTooltipProps {
   content: string | null | undefined;
   side?: 'top' | 'bottom';
@@ -142,7 +166,10 @@ export function JiraTooltip(props: JiraTooltipProps) {
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Escape') closeNow();
     };
-    const onScroll = () => closeNow();
+    const onScroll = (e: Event) => {
+      if (!isScrollAffectingAnchor(e.target, anchorRef.current)) return;
+      closeNow();
+    };
     document.addEventListener('keydown', onKeyDown);
     window.addEventListener('scroll', onScroll, true);
     return () => {
@@ -297,8 +324,9 @@ export function JiraSelect(props: JiraSelectProps) {
       closeMenu();
     };
     const onResizeOrScroll = (e: Event) => {
-      if (e.type === 'scroll' && menuRef.current?.contains(e.target as Node)) {
-        return;
+      if (e.type === 'scroll') {
+        if (menuRef.current?.contains(e.target as Node)) return;
+        if (!isScrollAffectingAnchor(e.target, triggerRef.current)) return;
       }
       closeMenu();
     };
@@ -656,8 +684,9 @@ export function JiraMultiSelect(props: JiraMultiSelectProps) {
       closeMenu();
     };
     const onResizeOrScroll = (e: Event) => {
-      if (e.type === 'scroll' && menuRef.current?.contains(e.target as Node)) {
-        return;
+      if (e.type === 'scroll') {
+        if (menuRef.current?.contains(e.target as Node)) return;
+        if (!isScrollAffectingAnchor(e.target, triggerRef.current)) return;
       }
       closeMenu();
     };
