@@ -14,6 +14,7 @@ import type { ResolvedWorkspace } from '../host/workspace.js';
 
 export const CORE_WRITE_TOOL_NAMES = new Set([
   'jira_add_comment',
+  'jira_add_attachment',
   'jira_add_worklog',
   'jira_transition_issue',
   'jira_assign_issue',
@@ -69,10 +70,21 @@ function toDshParameters(inputSchema: JsonSchema): Record<string, unknown> {
           : {}),
       };
     } else if (propType === 'array') {
+      const itemsSchema =
+        propSchema.items && typeof propSchema.items === 'object'
+          ? (propSchema.items as JsonSchema)
+          : undefined;
+      const itemsType = typeof itemsSchema?.type === 'string' ? itemsSchema.type : 'string';
       out[key] = {
         type: 'array',
-        items: { type: 'string' },
+        items:
+          itemsType === 'object'
+            ? { type: 'object', additionalProperties: true }
+            : { type: itemsType },
         ...(isRequired ? { required: true } : {}),
+        ...(typeof propSchema.description === 'string'
+          ? { description: propSchema.description }
+          : {}),
       };
     } else {
       // object or oneOf (e.g. scope, fields) -> accept object; exact schema enforced by core execute
@@ -80,6 +92,9 @@ function toDshParameters(inputSchema: JsonSchema): Record<string, unknown> {
         type: 'object',
         additionalProperties: true,
         ...(isRequired ? { required: true } : {}),
+        ...(typeof propSchema.description === 'string'
+          ? { description: propSchema.description }
+          : {}),
       };
     }
   }
@@ -229,7 +244,7 @@ export function buildAllShellTools(deps: RegisterJiraToolsDeps): DshToolDefiniti
 }
 
 /**
- * Registers 17 core tools + 3 shell binding tools inside ctx.effect for guaranteed
+ * Registers 20 core tools + 3 shell binding tools inside ctx.effect for guaranteed
  * reverse-order disposal on plugin unload/reload (C-04).
  */
 export function registerJiraTools(ctx: Context, deps: RegisterJiraToolsDeps): void {
@@ -241,5 +256,5 @@ export function registerJiraTools(ctx: Context, deps: RegisterJiraToolsDeps): vo
         dispose();
       }
     };
-  }, 'dsh-jira-panel: core 17 + binding 3 tools');
+  }, 'dsh-jira-panel: core 20 + binding 3 tools');
 }

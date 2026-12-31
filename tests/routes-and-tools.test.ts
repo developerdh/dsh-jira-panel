@@ -217,12 +217,24 @@ describe('host routes, core 19 tools + 3 AI binding tools & workspace resolution
     ]);
   });
 
-  it('registers 19 core tools + 3 AI binding tools with zero name collisions, bumps refreshToken on writes, and validates unbound workspace', async () => {
+  it('registers 20 core tools + 3 AI binding tools with zero name collisions, preserves object-array attachments schema, bumps refreshToken on writes, and validates unbound workspace', async () => {
     const fetchMock = vi.fn<FetchLike>(async (url, init) => {
+      if (String(url).endsWith('/attachments') && init?.method === 'POST') {
+        return jsonResponse([
+          {
+            id: 'att-1',
+            filename: 'proof.txt',
+            size: 4,
+            mimeType: 'text/plain',
+            created: '2026-01-01T00:00:00Z',
+            content: 'https://jira.example.com/secure/attachment/att-1/proof.txt',
+          },
+        ]);
+      }
       if (String(url).endsWith('/comment') && init?.method === 'POST') {
         return jsonResponse({
           id: 'c-1',
-          body: 'Updated',
+          body: JSON.parse(String(init.body)).body,
           created: '2026-01-01T00:00:00Z',
           updated: '2026-01-01T00:00:00Z',
         });
@@ -232,11 +244,12 @@ describe('host routes, core 19 tools + 3 AI binding tools & workspace resolution
 
     const { store, core, resolveWorkspace } = setupHost(fetchMock);
     const tools = buildAllShellTools({ core, store, resolveWorkspace });
-    expect(tools).toHaveLength(22);
+    expect(tools).toHaveLength(23);
 
     const byName = new Map(tools.map((t) => [t.name, t]));
     expect(byName.has('jira_search_issues')).toBe(true);
     expect(byName.has('jira_add_comment')).toBe(true);
+    expect(byName.has('jira_add_attachment')).toBe(true);
     expect(byName.has('jira_get_worklogs')).toBe(true);
     expect(byName.has('jira_add_worklog')).toBe(true);
     expect(byName.has('jira_list_versions')).toBe(true);
@@ -246,13 +259,45 @@ describe('host routes, core 19 tools + 3 AI binding tools & workspace resolution
     expect(byName.has('jira_panel_get_binding')).toBe(true);
     expect(byName.has('jira_panel_unbind')).toBe(true);
 
-    // Core write tool bumps refreshToken
+    // Object-array attachments schema preserved for dsh-tools
+    for (const name of ['jira_add_attachment', 'jira_add_comment', 'jira_transition_issue']) {
+      const schema = byName.get(name)!.parameters as {
+        properties?: Record<string, { type?: string; items?: { type?: string } }>;
+      };
+      expect(schema.properties?.attachments?.type).toBe('array');
+      expect(schema.properties?.attachments?.items?.type).toBe('object');
+    }
+
+    // Core write tools (comment & attachment) bump refreshToken
     const tokenBefore = store.getRefreshToken();
+    const attRes = await byName
+      .get('jira_add_attachment')!
+      .execute(
+        {
+          key: 'PROJ-1',
+          attachments: [{ contentBase64: Buffer.from('test').toString('base64'), filename: 'proof.txt' }],
+        } as never,
+        {} as never,
+      );
+    expect(attRes).toEqual([expect.objectContaining({ id: 'att-1', filename: 'proof.txt' })]);
+    expect(store.getRefreshToken()).toBe(tokenBefore + 1);
+
     const commentRes = await byName
       .get('jira_add_comment')!
-      .execute({ key: 'PROJ-1', body: 'Updated' } as never, {} as never);
-    expect(commentRes).toMatchObject({ id: 'c-1', body: 'Updated' });
-    expect(store.getRefreshToken()).toBe(tokenBefore + 1);
+      .execute(
+        {
+          key: 'PROJ-1',
+          body: 'Updated',
+          attachments: [{ contentBase64: Buffer.from('test').toString('base64'), filename: 'proof.txt' }],
+        } as never,
+        {} as never,
+      );
+    expect(commentRes).toMatchObject({
+      id: 'c-1',
+      body: 'Updated\n\n[^proof.txt]',
+      uploadedAttachments: [expect.objectContaining({ id: 'att-1', filename: 'proof.txt' })],
+    });
+    expect(store.getRefreshToken()).toBe(tokenBefore + 2);
 
     // AI bind tool without resolvable workspace -> validation error, no write
     const badBind = await byName
@@ -488,7 +533,7 @@ describe('host routes, core 19 tools + 3 AI binding tools & workspace resolution
     expect(urls.some((u) => u.endsWith('/rest/api/2/version/10010/unresolvedIssueCount'))).toBe(true);
   });
 
-  it('registers and fully disposes all 22 tools on context teardown (C-04)', () => {
+  it('registers and fully disposes all 23 tools on context teardown (C-04)', () => {
     const { store, core, resolveWorkspace } = setupHost();
     const registered = new Set<string>();
     const disposers: Array<() => void> = [];
@@ -507,8 +552,8 @@ describe('host routes, core 19 tools + 3 AI binding tools & workspace resolution
       },
     };
     registerJiraTools(fakeCtx as never, { core, store, resolveWorkspace });
-    expect(registered.size).toBe(22);
-    expect(disposers).toHaveLength(22);
+    expect(registered.size).toBe(23);
+    expect(disposers).toHaveLength(23);
     expect(disposeEffect).toBeTypeOf('function');
     disposeEffect!();
     expect(registered.size).toBe(0);

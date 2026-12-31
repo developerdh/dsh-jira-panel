@@ -2,6 +2,7 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis';
 
 export const REFRESH_TRIGGER_TOOLS = new Set([
   'jira_add_comment',
+  'jira_add_attachment',
   'jira_add_worklog',
   'jira_transition_issue',
   'jira_assign_issue',

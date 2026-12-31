@@ -39,8 +39,8 @@ export async function checkCoreContractSync(rootDir = repoRoot) {
   try {
     const coreMod = await import('@jira-bridge/core');
     const schemaCount = Object.keys(coreMod.TOOL_INPUT_SCHEMAS ?? {}).length;
-    if (schemaCount !== 19) {
-      warnings.push(`Expected 19 tools in @jira-bridge/core TOOL_INPUT_SCHEMAS, found ${schemaCount}`);
+    if (schemaCount !== 20) {
+      warnings.push(`Expected 20 tools in @jira-bridge/core TOOL_INPUT_SCHEMAS, found ${schemaCount}`);
     }
   } catch (err) {
     warnings.push(`Failed to load @jira-bridge/core module: ${err instanceof Error ? err.message : String(err)}`);
@@ -57,7 +57,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
   } else {
     console.log(
-      `[check-contract] OK: @jira-bridge/core@${res.installedVersion} bundled specs and 19 tool schemas verified.`,
+      `[check-contract] OK: @jira-bridge/core@${res.installedVersion} bundled specs and 20 tool schemas verified.`,
     );
   }
   process.exit(0);

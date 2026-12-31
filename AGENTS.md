@@ -7,7 +7,7 @@
 
 DeepSeek Harness（dsh）插件壳：把 Jira Data Center（经 [`@jira-bridge/core`](https://github.com/developerdh/jira-bridge)，当前基于 v8.21 REST API v2）的只读浏览与 AI 工具接进 dsh。含两半：
 
-- **host**（Node）：装配 `@jira-bridge/core`（注入 `CredentialsProvider` / `ConfigStore` / `Logger`）、注册 19 个 `jira_*` 核心工具 + 3 个工作区绑定工具（共 22 个，C-04），并暴露 `/jira/api/*` 只读 POST 路由；唯一持有 Jira 凭据、唯一访问 Jira。
+- **host**（Node）：装配 `@jira-bridge/core`（注入 `CredentialsProvider` / `ConfigStore` / `Logger`）、注册 20 个 `jira_*` 核心工具 + 3 个工作区绑定工具（共 23 个，C-04），并暴露 `/jira/api/*` 只读 POST 路由；唯一持有 Jira 凭据、唯一访问 Jira。
 - **client**（浏览器）：寄生于 dsh 官方右侧栏的三页签只读面板（`Issues` / `发布版本` / `活动日志`）、一键添加到当前会话与三处同源设置界面。
 
 硬性约束（改动前先确认没破坏）：
@@ -46,7 +46,7 @@ pnpm verify           # 依次执行以上全部检查
 | `src/host/store.ts` | 设置 / 绑定读写分离、host 串行写入队列与 `refreshToken` 维护 |
 | `src/host/ports.ts` | 实现并注入 core 的 `CredentialsProvider` / `ConfigStore` / `Logger` |
 | `src/host/workspace.ts` | 会话到工作区解析（归属索引优先、`cwd` 兜底）与工作区清单 |
-| `src/tools/registerTools.ts` | 注册 19 个 core 工具 + 3 个绑定工具，写操作成功后递增刷新令牌 |
+| `src/tools/registerTools.ts` | 注册 20 个 core 工具 + 3 个绑定工具，写操作成功后递增刷新令牌 |
 | `src/client/index.tsx` | client 入口：右侧栏面板、左侧栏入口、设置与插件配置槽位、快捷键注册 |
 | `src/client/api.ts` | `/jira/api/*` 客户端封装与 DTO 定义 |
 | `src/client/panel/` | 三页签视图（`issueListView` / `issueDetailView` / `releasesTab` / `activityTab`）、保活缓存（`workspaceKeepAlive` / `tabKeepAlive`）、会话引用（`sendToChatButton`）与写监听 |
