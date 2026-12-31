@@ -140,10 +140,10 @@ describe('client race protection, write watcher, slots & boundary checks (Tasks 
     expect(s7.fire).toBe(true);
     expect(s7.toolName).toBe('jira_assign_issue');
 
-    // Armed + successful jira_add_attachment -> fires once
+    // Armed + successful jira_issue_attachment -> fires once
     const s8 = stepWriteWatch(
       null,
-      { type: 'tool/call', data: { callId: 'c5', name: 'jira_add_attachment' } },
+      { type: 'tool/call', data: { callId: 'c5', name: 'jira_issue_attachment' } },
       seen,
       true,
     );
@@ -158,7 +158,7 @@ describe('client race protection, write watcher, slots & boundary checks (Tasks 
       true,
     );
     expect(s9.fire).toBe(true);
-    expect(s9.toolName).toBe('jira_add_attachment');
+    expect(s9.toolName).toBe('jira_issue_attachment');
   });
 
   it('registerWriteListener consumes tool/call in start() and fires onMutated in update() (DSH runtime contract)', async () => {

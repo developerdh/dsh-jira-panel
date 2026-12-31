@@ -62,7 +62,7 @@
 | 分类 | 工具清单 | 说明 |
 |---|---|---|
 | **查询与元数据** | `jira_search_issues`、`jira_get_issue`、`jira_get_comments`、`jira_get_worklogs`、`jira_get_transitions`、`jira_search_users`、`jira_get_myself`、`jira_list_projects`、`jira_list_statuses`、`jira_list_fields`、`jira_list_issuetypes`、`jira_get_createmeta`、`jira_list_versions`、`jira_get_version_counts`、`jira_get_activity` | 只读查询、JQL 搜索、版本与活动流、工作日志查询 |
-| **Issue 写操作** | `jira_add_comment`、`jira_add_attachment`、`jira_add_worklog`、`jira_transition_issue`、`jira_assign_issue` | 评论（可选同步附带附件并自动追加 Wiki 引用）、独立上传附件（1~10 个、支持本地路径或 Base64）、登记工作日志（单次直写，不产生评论）、带必填校验与可选附件的状态流转与指派 |
+| **Issue 写操作与附件管理** | `jira_add_comment`、`jira_issue_attachment`、`jira_add_worklog`、`jira_transition_issue`、`jira_assign_issue` | 评论（可选同步附带附件并自动追加 Wiki 引用）、统一附件工具（`action` 支持 `add` 默认上传 1~10 个本地路径/Base64 附件、`list` 查询附件列表、`delete` 按 ID 删除附件）、登记工作日志（单次直写，不产生评论）、带必填校验与可选附件的状态流转与指派 |
 | **工作区绑定** | `jira_panel_get_binding`、`jira_panel_bind`、`jira_panel_unbind` | 查询或更新当前工作区绑定的项目 / JQL |
 
 任意写操作或工作区绑定更新成功后，宿主递增刷新令牌，面板自动刷新当前视图。

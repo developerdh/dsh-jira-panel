@@ -14,7 +14,7 @@ import type { ResolvedWorkspace } from '../host/workspace.js';
 
 export const CORE_WRITE_TOOL_NAMES = new Set([
   'jira_add_comment',
-  'jira_add_attachment',
+  'jira_issue_attachment',
   'jira_add_worklog',
   'jira_transition_issue',
   'jira_assign_issue',
@@ -130,7 +130,9 @@ export function buildCoreDshTools(
           ...(defaultConnection !== undefined ? { connectionName: defaultConnection } : {}),
         });
         if (result.ok) {
-          if (CORE_WRITE_TOOL_NAMES.has(def.name)) {
+          const isReadOnlyAttachmentList =
+            def.name === 'jira_issue_attachment' && args.action === 'list';
+          if (CORE_WRITE_TOOL_NAMES.has(def.name) && !isReadOnlyAttachmentList) {
             store.bumpRefreshToken();
           }
           return asJson(result.value === undefined ? { ok: true } : result.value);

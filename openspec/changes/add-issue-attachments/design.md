@@ -7,7 +7,7 @@
 ## Goals / Non-Goals
 
 **Goals:**
-- 将 `jira_add_attachment` 接入 host 写工具刷新令牌（`CORE_WRITE_TOOL_NAMES`）与 client 实时写监听（`REFRESH_TRIGGER_TOOLS`）。
+- 将 `jira_issue_attachment` 接入 host 写工具刷新令牌（`CORE_WRITE_TOOL_NAMES`，并对 `action === 'list'` 跳过递增）与 client 实时写监听（`REFRESH_TRIGGER_TOOLS`）。
 - 修复 `toDshParameters` 对 `type: 'array'` 硬编码 `items: { type: 'string' }` 的限制，使对象数组参数（`attachments`）与字符串数组参数（`fields`、`types`）均可正确映射。
 - 同步 `scripts/check-contract.mjs`、单测与文档中的 20+3=23 工具契约。
 
@@ -18,4 +18,4 @@
 ## Decisions
 
 1. **对象数组参数映射**：在 `toDshParameters` 中读取 `propSchema.items.type`，若为 `'object'` 则生成 `{ type: 'array', items: { type: 'object', additionalProperties: true } }`，否则保持对应原始类型（缺省 `'string'`），并透传 `description`。
-2. **写后刷新一致性**：`jira_add_attachment` 复用既有 `store.bumpRefreshToken()` 与 `writeListener` 通道，在详情页查看 Issue 时能立即刷新附件清单，同时不破坏活动日志忽略全局写刷新信号的隔离策略。
+2. **写后刷新一致性与只读区分**：`jira_issue_attachment` 复用既有 `store.bumpRefreshToken()` 与 `writeListener` 通道，在 `action` 为 `'add'`（含省略默认）或 `'delete'` 时递增刷新令牌，而在 `action === 'list'` 只读查询时跳过递增；在详情页查看 Issue 时能立即刷新附件清单，同时不破坏活动日志忽略全局写刷新信号的隔离策略。

@@ -231,6 +231,25 @@ describe('host routes, core 19 tools + 3 AI binding tools & workspace resolution
           },
         ]);
       }
+      if (String(url).includes('/issue/PROJ-1?fields=attachment') && (!init?.method || init.method === 'GET')) {
+        return jsonResponse({
+          fields: {
+            attachment: [
+              {
+                id: 'att-1',
+                filename: 'proof.txt',
+                size: 4,
+                mimeType: 'text/plain',
+                created: '2026-01-01T00:00:00Z',
+                content: 'https://jira.example.com/secure/attachment/att-1/proof.txt',
+              },
+            ],
+          },
+        });
+      }
+      if (String(url).endsWith('/attachment/att-1') && init?.method === 'DELETE') {
+        return new Response(null, { status: 204 });
+      }
       if (String(url).endsWith('/comment') && init?.method === 'POST') {
         return jsonResponse({
           id: 'c-1',
@@ -249,7 +268,7 @@ describe('host routes, core 19 tools + 3 AI binding tools & workspace resolution
     const byName = new Map(tools.map((t) => [t.name, t]));
     expect(byName.has('jira_search_issues')).toBe(true);
     expect(byName.has('jira_add_comment')).toBe(true);
-    expect(byName.has('jira_add_attachment')).toBe(true);
+    expect(byName.has('jira_issue_attachment')).toBe(true);
     expect(byName.has('jira_get_worklogs')).toBe(true);
     expect(byName.has('jira_add_worklog')).toBe(true);
     expect(byName.has('jira_list_versions')).toBe(true);
@@ -260,7 +279,7 @@ describe('host routes, core 19 tools + 3 AI binding tools & workspace resolution
     expect(byName.has('jira_panel_unbind')).toBe(true);
 
     // Object-array attachments schema preserved for dsh-tools
-    for (const name of ['jira_add_attachment', 'jira_add_comment', 'jira_transition_issue']) {
+    for (const name of ['jira_issue_attachment', 'jira_add_comment', 'jira_transition_issue']) {
       const schema = byName.get(name)!.parameters as {
         properties?: Record<string, { type?: string; items?: { type?: string } }>;
       };
@@ -268,10 +287,10 @@ describe('host routes, core 19 tools + 3 AI binding tools & workspace resolution
       expect(schema.properties?.attachments?.items?.type).toBe('object');
     }
 
-    // Core write tools (comment & attachment) bump refreshToken
+    // Core write tools (attachment add/delete & comment) bump refreshToken, while attachment list does not
     const tokenBefore = store.getRefreshToken();
-    const attRes = await byName
-      .get('jira_add_attachment')!
+    const attAddRes = await byName
+      .get('jira_issue_attachment')!
       .execute(
         {
           key: 'PROJ-1',
@@ -279,8 +298,20 @@ describe('host routes, core 19 tools + 3 AI binding tools & workspace resolution
         } as never,
         {} as never,
       );
-    expect(attRes).toEqual([expect.objectContaining({ id: 'att-1', filename: 'proof.txt' })]);
+    expect(attAddRes).toEqual([expect.objectContaining({ id: 'att-1', filename: 'proof.txt' })]);
     expect(store.getRefreshToken()).toBe(tokenBefore + 1);
+
+    const attListRes = await byName
+      .get('jira_issue_attachment')!
+      .execute({ action: 'list', key: 'PROJ-1' } as never, {} as never);
+    expect(attListRes).toEqual([expect.objectContaining({ id: 'att-1', filename: 'proof.txt' })]);
+    expect(store.getRefreshToken()).toBe(tokenBefore + 1);
+
+    const attDeleteRes = await byName
+      .get('jira_issue_attachment')!
+      .execute({ action: 'delete', attachmentId: 'att-1' } as never, {} as never);
+    expect(attDeleteRes).toEqual({ deleted: true, attachmentId: 'att-1' });
+    expect(store.getRefreshToken()).toBe(tokenBefore + 2);
 
     const commentRes = await byName
       .get('jira_add_comment')!
@@ -297,7 +328,7 @@ describe('host routes, core 19 tools + 3 AI binding tools & workspace resolution
       body: 'Updated\n\n[^proof.txt]',
       uploadedAttachments: [expect.objectContaining({ id: 'att-1', filename: 'proof.txt' })],
     });
-    expect(store.getRefreshToken()).toBe(tokenBefore + 2);
+    expect(store.getRefreshToken()).toBe(tokenBefore + 3);
 
     // AI bind tool without resolvable workspace -> validation error, no write
     const badBind = await byName
