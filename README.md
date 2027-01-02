@@ -2,9 +2,9 @@
 
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
-面向 Jira Data Center 的 [DeepSeek Harness](https://www.deepseek.com) (dsh) 插件：提供按工作区绑定的只读侧边栏三页签面板（`Issues` / `发布版本` / `活动日志`），并集成 [`@jira-bridge/core`](https://github.com/developerdh/jira-bridge)（当前接入基于 Jira Data Center v8.21 REST API v2）的 19 个 Jira 工具与 3 个工作区绑定工具，由 AI 经工具完成评论、登记工作日志、状态流转与指派。
+面向 Jira Data Center 的 [DeepSeek Harness](https://www.deepseek.com) (dsh) 插件：提供按工作区绑定的只读侧边栏三页签面板（`Issues` / `发布版本` / `活动日志`），并集成 [`@jira-bridge/core`](https://github.com/developerdh/jira-bridge)（当前接入基于 Jira Data Center v8.21 REST API v2）的 20 个 Jira 工具与 3 个工作区绑定工具，由 AI 经工具完成评论、附件管理、登记工作日志、状态流转与指派。
 
-> DeepSeek Harness (dsh) plugin for Jira Data Center (via `@jira-bridge/core` on v8.21 REST API v2): workspace-bound read-only sidebar panel (`Issues` / `Releases` / `Activity`), time tracking & worklog display, one-click chat citation, unified settings, and 19-tool integration.
+> DeepSeek Harness (dsh) plugin for Jira Data Center (via `@jira-bridge/core` on v8.21 REST API v2): workspace-bound read-only sidebar panel (`Issues` / `Releases` / `Activity`), time tracking & worklog display, one-click chat citation, unified settings, and 20-tool integration.
 
 ## 核心功能
 
@@ -12,7 +12,7 @@
 |---|---|
 | **三页签只读面板** | `Issues` 列表与详情（含时间跟踪、工作日志、Wiki 渲染与附件）、`发布版本` 统计与三级钻取、`活动日志` 时间线；懒挂载保活、未绑定不查询。 |
 | **一键添加到会话** | 列表行与详情页星芒按钮，同步生成脱敏精炼引用块写入会话输入框（或降级剪贴板），不自动发送。 |
-| **AI 工具集成** | 注册 19 个 `jira_*` 核心工具（含搜索、详情、评论、工作日志、流转、指派、版本与活动流）与 3 个工作区绑定工具；写操作后自动刷新面板。 |
+| **AI 工具集成** | 注册 20 个 `jira_*` 核心工具（含搜索、详情、评论、附件、工作日志、流转、指派、版本与活动流）与 3 个工作区绑定工具；写操作后自动刷新面板。 |
 | **凭据隔离与脱敏** | PAT 由 dsh 凭据服务托管不落明文；AI 工具返回自动脱敏，并对 `environment` 字段做结构化 Mock（面板内仍展示原文）。 |
 | **配置与快捷键** | 设置页、插件管理页与面板齿轮三处同源配置；桌面端默认 `Ctrl+Alt+K`（macOS `Cmd+Alt+K`）快速呼出/收起。 |
 
@@ -92,7 +92,7 @@ pnpm test             # vitest 单测
 | [CONTRIBUTING.md](./CONTRIBUTING.md) | 开发环境、提交规范、PR 与跨仓发布流程 |
 | [SECURITY.md](./SECURITY.md) | 安全策略与漏洞私密报告方式 |
 
-跨仓核心能力与 19 个工具的完整契约由 [`jira-bridge`](https://github.com/developerdh/jira-bridge) 维护（当前接入基于 Jira Data Center v8.21 REST API v2），本仓以 `package.json` 精确依赖的 `@jira-bridge/core` 版本为锚点，随包核对 `core-contract.md` 与 `07-config-and-constraints.md`。
+跨仓核心能力与 20 个工具的完整契约由 [`jira-bridge`](https://github.com/developerdh/jira-bridge) 维护（当前接入基于 Jira Data Center v8.21 REST API v2），本仓以 `package.json` 精确依赖的 `@jira-bridge/core` 版本为锚点，随包核对 `core-contract.md` 与 `07-config-and-constraints.md`。
 
 ## 参与贡献
 
@@ -102,6 +102,7 @@ pnpm test             # vitest 单测
 
 | 插件版本 | dsh 版本 | `@jira-bridge/core` | 说明 |
 |---|---|---|---|
+| 0.1.4 | `^0.3.0-rc.1 \|\| ^0.4.0-rc.1` | `0.1.3` | 新增 Issue 附件工具与评论/流转附带附件、顶栏项目 KEY 多选过滤；修复会话区流式输出误关下拉框与顶栏文字垂直居中 |
 | 0.1.3 | `^0.3.0-rc.1 \|\| ^0.4.0-rc.1` | `0.1.2` | **安全加固（破坏性变更）**：放弃 DSH 0.2.x 兼容；`/jira/api` 显式启用 `auth: 'required'`、owner Peer 校验与全路由同源/`Content-Type` 纵深防护；`authRef` 强绑定 `JIRA_TOKEN_<NAME>` 并落地 `boundBaseUrl`；修复 `myself` inline 跨 URL PAT 外传面；客户端兼容宿主纯文本 `401`/`403`/`503` 响应 |
 | 0.1.2 | `^0.2.0-rc.2 \|\| ^0.3.0-rc.1 \|\| ^0.4.0-rc.1` | `0.1.2` | 新增时间跟踪与工作日志展示及 AI 工具、一键添加到会话、活动日志滚动按钮与 `environment` Mock 脱敏 |
 | 0.1.1 | `^0.2.0-rc.2 \|\| ^0.3.0-rc.1 \|\| ^0.4.0-rc.1` | `0.1.1` | 新增发布版本与活动日志页签、修复版本徽章、17 个核心工具与 18 条路由，兼容 DSH 0.4.x |

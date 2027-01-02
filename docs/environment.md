@@ -24,7 +24,7 @@
 |---|---|
 | 宿主前置实测 | 按「宿主实测前置任务」核对槽位/工具注册/凭据/工作区解析/刷新通知/快捷键，结果落 `docs/reference-facts.md` |
 | 入口安装 | 插件装入目标 dsh profile 后，侧栏页签、全局入口图标、开始页卡片与快捷键 `K`（桌面与 Web 统一 `primary+alt+K`）可用；槽位不可用时该入口不注册并记录 `warn`，其它入口不受影响 |
-| core 工具注册 | host 将 19 个 core 工具与 3 个绑定工具注册进 dsh 运行时且不重名；工具定义与随包 `core-contract.md` 一致；插件停用/重载后注销无残留 |
+| core 工具注册 | host 将 20 个 core 工具与 3 个绑定工具注册进 dsh 运行时且不重名；工具定义与随包 `core-contract.md` 一致；插件停用/重载后注销无残留 |
 | 配置面 | 设置页、插件管理页、面板齿轮三入口同源；连接与凭据引用保存正确（`authRef` 严格等于 `credentialRefOf(name)`、`settings.update` 不含 `workspaceBindings`）；空 `connections` 允许 `defaultConnection` 为空；绑定仅经 `bindings.update` 合并且写入串行化；`deploymentMode?` 预留不暴露 |
 | 路由准入与会话 | `/jira/api` 显式声明 `auth: 'required'`，未登录返回 `401`，非 owner Peer 与跨站/跨源返回 `403`，非 `application/json` 返回 `415`；全部 21 条路由中 20 条配置/元数据/显式查询路由免 `sessionId`（设置页可直接调 `project.list`/`myself`），仅 `workspace.current` 必填 POST body 顶层 `sessionId` 并由 host 校验存在；路由 `sessionId` 与 `Mcp-Session-Id` 不混用 |
 | 工作区绑定 | 切换工作区按绑定刷新；未绑定不查询不展示；面板内联与 AI 绑定工具（`jira_panel_bind`/`jira_panel_get_binding`/`jira_panel_unbind`）写入经 `normalizeScope` 并按 `workspaceId` 合并；无工作区调用返回 `validation` |
