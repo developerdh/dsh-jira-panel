@@ -613,7 +613,7 @@ describe('client race protection, write watcher, slots & boundary checks (Tasks 
 
     const contract = await checkCoreContractSync();
     expect(contract.warnings).toEqual([]);
-    expect(contract.installedVersion).toBe('0.1.2');
+    expect(contract.installedVersion).toBe('0.1.3');
   });
 
   it('normalizes non-2xx plain-text host rejections and JSON error envelopes in callApi (Task 3.4)', async () => {

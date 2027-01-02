@@ -1,7 +1,7 @@
 {
   "name": "dsh-jira-panel",
-  "version": "0.1.3",
-  "description": "DeepSeek Harness (dsh) plugin for Jira: workspace-bound read-only Jira sidebar panel, settings surfaces, AI binding tools, and @jira-bridge/core 19-tool integration.",
+  "version": "0.1.4",
+  "description": "DeepSeek Harness (dsh) plugin for Jira: workspace-bound read-only Jira sidebar panel, settings surfaces, AI binding tools, and @jira-bridge/core 20-tool integration.",
   "license": "MIT",
   "icon": "./assets/icon.png",
   "author": "developerdh <xiaod_cy@126.com>",
@@ -53,7 +53,7 @@
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.18.4",
-    "@jira-bridge/core": "0.1.2"
+    "@jira-bridge/core": "0.1.3"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.4",
